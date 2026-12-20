@@ -11,7 +11,7 @@ is yours.
 
 [**Build from source**](BUILDING.md) or send this to your coding agent:
 
-`Build and install Moly from https://github.com/molylab/molylab`
+`Build and install Moly from https://github.com/molylab/moly`
 
 Downloads for Mac and Windows are coming with the Moly Lab website. For now, you need a Mac to build
 either version.
