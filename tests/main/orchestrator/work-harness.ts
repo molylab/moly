@@ -27,8 +27,7 @@ import type {
   ChatItem,
   CreateSessionOptions,
   SessionSkillFlow,
-  TurnEnd,
-  WorkRecheck
+  TurnEnd
 } from '../../../src/shared/types'
 import { fixtureGitEnv, runGit } from '../../fixtures/git'
 import { sessionOf, taskOf } from '../../fixtures/session'
@@ -263,9 +262,8 @@ export const built = vi.fn(
 export const testsFixed = vi.fn<(builderId: string) => void>()
 
 // Opens the check of a conflict resolution as the real checks do: one item, checked.
-export const resolved = vi.fn(
-  async (builderId: string, task: { title: string }, _from: WorkRecheck): Promise<void> =>
-    built(builderId, task)
+export const resolved = vi.fn(async (builderId: string, task: { title: string }): Promise<void> =>
+  built(builderId, task)
 )
 
 export const turn = (patch: Partial<TurnEnd> = {}): TurnEnd => ({
