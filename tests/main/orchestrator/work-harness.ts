@@ -31,7 +31,7 @@ import type {
 } from '../../../src/shared/types'
 import { fixtureGitEnv, runGit } from '../../fixtures/git'
 import { sessionOf, taskOf } from '../../fixtures/session'
-import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts'
+import { PROCESS_STATE_TIMEOUT_MS } from '../../fixtures/timeouts.mts'
 import { turnFlowOff } from '../../../src/main/work/flow-edit'
 
 export let root: string

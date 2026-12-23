@@ -18,7 +18,7 @@ import {
 import { CliCheckService } from '../../src/main/selfcheck/service'
 import { defaultState, StateStore } from '../../src/main/store'
 import type { CliCheck, CliVersions, MolyEvent } from '../../src/shared/types'
-import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts'
+import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { IDENTITY } from '../fixtures/identity'
 import { ECHO_CLI, fakeCommand } from '../fixtures/fake-cli'
 import { fakeBin } from '../fixtures/fake-launchers'

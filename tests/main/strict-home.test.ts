@@ -21,7 +21,7 @@ import { ensureStrictHome, validateStrictLink } from '../../src/main/strict/stri
 import { strictAmbientEnv, strictDenyRules } from '../../src/main/strict/strict-env'
 import { probeStrictHome } from '../../src/main/strict/strict-probe'
 import { t } from '../../src/renderer/src/strings/t'
-import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts'
+import { SHELL_TEST_TIMEOUT_MS } from '../fixtures/timeouts.mts'
 import { onMac } from '../fixtures/platform'
 
 const run = promisify(execFile)
