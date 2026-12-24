@@ -175,3 +175,27 @@ it('leaves the arrow keys to a popover that is not a menu', async () => {
   expect((await press('ArrowDown')).defaultPrevented).toBe(false)
   expect(document.activeElement).toBe(trigger)
 })
+
+it('leaves a key that the focused control has used', async () => {
+  const container = await openRowMenu([item('Rename')])
+  const radio = document.createElement('button')
+  radio.addEventListener('keydown', (event) => event.preventDefault())
+  container.append(radio)
+  radio.focus()
+  await press('ArrowDown')
+  expect(document.activeElement).toBe(radio)
+})
+
+it('moves only in the menu that was opened last', async () => {
+  const menu = (label: string, entry: string): React.JSX.Element => {
+    const menuProps = { label, className: '', children: [item(entry)] }
+    return createElement(RowMenu, { key: label, ...menuProps })
+  }
+  const { container } = render(
+    createElement('div', null, menu('First', 'Rename'), menu('Second', 'Delete'))
+  )
+  await click(button(container, 'First'))
+  await click(button(container, 'Second'))
+  await press('ArrowDown')
+  expect(focused()).toBe('Delete')
+})
