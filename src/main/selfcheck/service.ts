@@ -13,6 +13,8 @@ export interface CliCheckServiceDeps {
   freshPathValue: () => Promise<string>
   nodeRunner: string
   emit: (event: MolyEvent) => void
+  health: SelfCheckDeps['health']
+  limits: SelfCheckDeps['limits']
   molylabMcp?: SelfCheckDeps['molylabMcp']
 }
 
@@ -36,6 +38,11 @@ export class CliCheckService {
     return this.running !== null
   }
 
+  /** Settles once no self-check runs; its failure is reported to whoever started it. */
+  async settled(): Promise<void> {
+    await this.running?.catch(() => undefined)
+  }
+
   // Re-reads one CLI on a PATH read just now, e.g. after it was installed; starts no sessions.
   // `folders` are the ones that read searched.
   async refresh(kind: AgentKind): Promise<{ check: CliCheck; folders: string[] }> {
@@ -43,7 +50,9 @@ export class CliCheckService {
     const reading = await readOneCli(kind, pathValue)
     if (this.running) this.refreshedDuringRun.set(kind, reading)
     // Chained on the cache synchronously, so concurrent refreshes of different CLIs all land.
-    const check = await this.remember(this.get().then((base) => withReading(base, kind, reading)))
+    const check = await this.remember(
+      this.get().then((base) => withReading(forVersion(base, kind, reading), kind, reading))
+    )
     this.deps.emit({ type: 'cli-check', check })
     return { check, folders: cliFolders(pathValue) }
   }
@@ -60,9 +69,11 @@ export class CliCheckService {
           onStopped: (record) => forgetAgentProcess(this.deps.store, record),
           signal: this.abort.signal,
           state: () => this.deps.store.get(),
+          health: this.deps.health,
+          limits: this.deps.limits,
           record: (versions) => {
             this.deps.store.update((draft) => {
-              draft.cliVerified = { claude: versions.claude, codex: versions.codex }
+              draft.cliVerified = versions
             })
           },
           emit: (event) => this.emit(event),
@@ -108,7 +119,7 @@ export class CliCheckService {
     if (event.type === 'cli-check') {
       let check = event.check
       for (const [kind, reading] of this.refreshedDuringRun)
-        check = withReading(check, kind, reading)
+        check = withReading(forVersion(check, kind, reading), kind, reading)
       this.latest = Promise.resolve(check)
       this.deps.emit({ type: 'cli-check', check })
     } else {
@@ -121,11 +132,20 @@ export class CliCheckService {
 function withReading(base: CliCheck, kind: AgentKind, reading: OneCliReading): CliCheck {
   const current = { ...base.current, [kind]: reading.version }
   const readErrors = { ...base.readErrors, [kind]: reading.error }
-  const kept = base.state === 'running' || base.results.some(({ ok }) => !ok)
   return {
     ...base,
     current,
     readErrors,
-    state: kept ? base.state : cliCheckState(current, base.verified, readErrors)
+    state:
+      base.state === 'running'
+        ? base.state
+        : cliCheckState(current, base.verified, readErrors, base.results)
   }
+}
+
+// What an ended self-check found on another version of this CLI says nothing about this one.
+function forVersion(base: CliCheck, kind: AgentKind, reading: OneCliReading): CliCheck {
+  return base.state === 'running' || reading.version === base.current[kind]
+    ? base
+    : { ...base, results: base.results.filter(({ agent }) => agent !== kind) }
 }

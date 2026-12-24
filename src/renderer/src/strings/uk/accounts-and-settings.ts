@@ -27,13 +27,13 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     chatgptInstructions:
       'У ChatGPT відкрийте Налаштування → Сервери MCP → Додати сервер → STDIO. Використовуйте поля command, args і env нижче.',
     once: 'Цей блок містить ваш токен і показується лише один раз. Збережіть його зараз. Якщо ви його втратите, відключіть програму й підключіть знову.',
-    copy: 'Скопіювати блок налаштування',
+    copy: 'Скопіювати блок налаштувань',
     copied: 'Скопійовано',
     dismiss: 'Готово',
     saveFailed: 'Не вдалося зберегти доступ програм. Спробуйте ще раз.',
     connectFailed: 'Не вдалося підключити програму. Спробуйте ще раз.',
-    disconnectFailed: 'Не вдалося зберегти відключення. Спробуйте ще раз.',
-    copyFailed: 'Не вдалося скопіювати блок налаштування. Виділіть і скопіюйте його вручну.',
+    disconnectFailed: 'Не вдалося відключити програму. Спробуйте ще раз.',
+    copyFailed: 'Не вдалося скопіювати блок налаштувань. Виділіть і скопіюйте його вручну.',
     disabledError: 'Увімкніть доступ для програм на цьому Mac, перш ніж підключати програму.',
     spaceMissing: 'Цей простір більше не існує. Виберіть інший.',
     working: 'Збереження…'
@@ -41,21 +41,21 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
 
   outsideApps: {
     bridgeOpenMoly:
-      'Відкрийте Moly на цьому Mac і ввімкніть підключені застосунки в налаштуваннях, потім спробуйте ще раз.',
+      'Відкрийте Moly на цьому Mac і ввімкніть доступ для програм у налаштуваннях. Потім спробуйте ще раз.',
     bridgeReconnect:
-      'Підключіть цей застосунок знову в налаштуваннях Moly та скопіюйте новий токен.',
+      'Повторно підключіть цю програму в налаштуваннях Moly та скопіюйте новий токен.',
     bridgeTimeout: 'Moly надто довго відповідає. Спробуйте коротший скрипт.',
     bridgeConfiguration:
       'Скопіюйте повну конфігурацію підключення з налаштувань Moly, потім спробуйте ще раз.',
-    bridgeParseError: 'Застосунок надіслав некоректний JSON.',
-    bridgeInvalidRequest: 'Застосунок надіслав некоректний запит MCP.',
+    bridgeParseError: 'Програма надіслала некоректний JSON.',
+    bridgeInvalidRequest: 'Програма надіслала некоректний запит MCP.',
     addressFailed:
       'Підключені програми не можуть знайти Moly: не вдалося зберегти її адресу ({error}). Вимкніть і знову ввімкніть «Програми» в налаштуваннях.'
   },
   limits: {
     startWindow: 'Автозапуск 5-годинного ліміту',
     autoStartSummary:
-      'Коли 5-годинний ліміт скидається, Moly надсилає одне коротке повідомлення найдешевшій моделі, щоб наступні 5 годин почали відлік, поки ніхто не працює. Вимкнути можна для кожного акаунта нижче.',
+      'Коли 5-годинний ліміт скидається, Moly надсилає одне коротке повідомлення найдешевшій моделі, щоб почався відлік наступних 5 годин, навіть якщо ніхто не працює. Нижче можна вимкнути автозапуск для окремих акаунтів.',
     cadence:
       'Використання зчитується кожні {read} хв; після невдалого зчитування — ще раз через {retries} хв, далі кожні {read} хв. Вхід перевіряється кожні {check} хв.',
     andJoin: '{list} і {last}',
@@ -239,7 +239,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       command: 'Команди',
       plugin: 'Плагіни',
       hook: 'Хуки',
-      mcp: 'Сервери MCP',
+      mcp: 'MCP-сервери',
       setting: 'Налаштування',
       claudemd: 'CLAUDE.md',
       agentsmd: 'AGENTS.md'
@@ -373,7 +373,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     grokNone: 'Немає',
     githubAccountId: 'Акаунт GitHub',
     commitName: 'Ім’я для комітів',
-    commitEmail: 'Email для комітів',
+    commitEmail: 'Електронна адреса для комітів',
     sshKeyPath: 'Приватний ключ SSH',
     pickKey: 'Вибрати приватний ключ',
     inherit: 'Успадкувати ({value})',
@@ -446,7 +446,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     days: 'Дні',
     time: 'Час',
     awake:
-      'Запуски відбуваються, лише поки Mac не спить і Moly відкрита. Пропущений за цей час запуск не наздоганяється.',
+      'Розклад діє, лише коли Mac не в режимі сну й Moly відкрита. Пропущені запуски не переносяться на пізніше.',
     next: 'Наступний запуск {when}',
     pausedWord: 'Пауза',
     pausedHint:
@@ -470,7 +470,7 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       started: 'Запущено',
       unopened: 'Не відкрито',
       failed: 'Помилка',
-      missed: 'Пропущено: Mac спав або Moly була закрита',
+      missed: 'Пропущено: Mac був у режимі сну або Moly була закрита',
       working: 'Пропущено: попередній запуск ще працював',
       cap: 'Пропущено: досягнуто денної межі',
       'no-account': 'Пропущено: немає вільного акаунта'
@@ -526,12 +526,13 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     idleReaperInvalid: 'Введіть ціле число хвилин, більше за нуль.',
     keepAgentsUpdated: 'Тримати Claude Code і Codex в актуальній версії',
     keepAgentsUpdatedHelp:
-      'Moly перевіряє версії раз на день і оновлює CLI, поки жодна її сесія не працює. Запущені сесії переходять на нову версію, щойно звільняються.',
+      'Moly перевіряє версії раз на день. Якщо ввімкнено, вона ще й сама оновлює CLI, поки жодна її сесія не працює. В інших випадках оновлення пропонує картка праворуч унизу: сесії, що працюють, перезапустяться на новій версії й продовжать.',
     cliUpdates: {
       versions: 'Встановлена: {installed} · Остання: {latest}',
       notFound: 'не знайдена',
       unreadable: 'версію не вдалося прочитати',
       notChecked: 'ще не перевірена',
+      notReported: 'інсталятор не повідомляє',
       checking: 'Перевірка…',
       updated: 'Оновлено: {time}',
       neverUpdated: 'Moly її ще не оновлювала',
@@ -644,6 +645,32 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
       'Підсумки цілей, нотатки «готово» та відповіді оркестратора пишуться цією мовою.',
     about: 'Про програму',
     build: 'Moly {version} · зібрано {builtAt}',
+    updatesFromReleases: 'Оновлення надходять із релізів Moly на GitHub.',
+    releaseUpdate: {
+      checkNow: 'Перевірити зараз',
+      checking: 'Перевіряю оновлення…',
+      upToDate: 'У вас остання версія Moly.',
+      downloading: 'Завантажую Moly {version}…',
+      downloaded: 'Moly {version} завантажено.',
+      checkFailed: 'Не вдалося перевірити оновлення: {reason}',
+      downloadFailed: 'Не вдалося завантажити Moly {version}: {reason}',
+      installFailed: 'Не вдалося встановити Moly {version}: {reason}',
+      log: 'Moly не вдалося перевірити, завантажити або встановити реліз: {detail}',
+      reason: {
+        badAnswer: 'сервер оновлень відповів не так, як очікувалося.',
+        unexpected: 'неочікувана помилка ({code}).',
+        unreachable: 'сервер оновлень недоступний ({code}).',
+        noFile: 'в останньому релізі немає файлу оновлення для цієї системи.',
+        damaged: 'завантажений файл пошкоджено.',
+        foreignSignature: 'завантажений файл підписано не видавцем Moly.',
+        signatureUnread: 'не вдалося перевірити підпис завантаженого файлу.',
+        systemRefused: 'macOS не прийняла оновлення. {detail}',
+        systemSilent: 'macOS не відповіла вчасно.',
+        notFinished: 'встановлення не завершилося.',
+        installerNotStarted: 'не вдалося запустити інсталятор ({code}).',
+        notThisComputer: 'MOLY_UPDATE_FEED має бути http-адресою з портом на цьому комп’ютері.'
+      }
+    },
     changelog: 'Список змін',
     help: 'Довідка',
     accounts: 'Акаунти',
@@ -669,7 +696,8 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     version: 'v{version}',
     aboutVersion: 'Про Moly {version}',
     cliMissing: 'не встановлено',
-    openChangelog: 'Відкрити'
+    openChangelog: 'Відкрити',
+    changeGroups: { new: 'Нове', improved: 'Поліпшено', fixed: 'Виправлено' }
   },
   accounts: {
     lead: 'Додавання акаунта відкриває офіційну сторінку входу у вашому браузері.',
@@ -694,6 +722,11 @@ export const accountsAndSettings: Pick<Translation<'uk'>, KeysOf<'accounts-and-s
     sameEmail: 'Та сама пошта, що й у {label}, — додано як окремий профіль',
     remove: 'Прибрати',
     removeConfirm: 'Прибирає акаунт із Moly і видаляє його папку.',
+    ghConnect: 'Підключити {login}',
+    ghConnectHint: 'Вхід у gh на цьому комп’ютері вже виконано. Браузер не потрібен.',
+    disconnect: 'Відключити',
+    disconnectConfirm:
+      'Відключає акаунт в усіх просторах і видаляє його папку в Moly. Вхід у gh у вашому терміналі збережеться.',
     codeCopied: 'Код скопійовано. Вставте його на сторінці GitHub, що відкрилася.',
     copyCode: 'Скопіювати код',
     openGithub: 'Відкрити GitHub',

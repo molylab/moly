@@ -5,7 +5,10 @@ export function dialogOpen(): boolean {
 
 // Anything drawn over the page that the native preview view would cover.
 export function overlayOpen(): boolean {
-  return dialogOpen() || document.querySelector('[data-session-switcher]') !== null
+  return (
+    dialogOpen() ||
+    document.querySelector('[data-session-switcher], [data-preview-overlay]') !== null
+  )
 }
 
 export function isTextEntry(target: EventTarget | null): boolean {
@@ -14,4 +17,9 @@ export function isTextEntry(target: EventTarget | null): boolean {
     (target.isContentEditable ||
       target.closest('input, textarea, select, [role="textbox"]') !== null)
   )
+}
+
+// The CSS rule that stops animations under reduced motion does not reach element.animate.
+export function reducedMotion(): boolean {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches
 }

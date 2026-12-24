@@ -142,8 +142,7 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
       },
       importing: 'Импортируем…',
       empty: 'Серверы не найдены',
-      emptyHint:
-        'Moly посмотрела в ваших файлах Claude Code и Codex и в .mcp.json ваших проектов.',
+      emptyHint: 'Moly посмотрела в ваших файлах Claude Code и Codex и в .mcp.json ваших проектов.',
       rescan: 'Искать снова',
       unreadable: 'Не удалось прочитать {file}: {reason}',
       done: {
@@ -186,12 +185,39 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     forbidden: 'Хост не разрешён',
     notFound: 'Не найдено'
   },
-  cliBanner: {
-    claude: 'Claude Code обновился. Проверьте, что он по-прежнему работает с Moly.',
-    codex: 'Codex обновился. Проверьте, что он по-прежнему работает с Moly.',
-    both: 'Claude Code и Codex обновились. Проверьте, что они по-прежнему работают с Moly.',
+  updateCard: {
+    title: 'Обновления',
+    available: 'Доступна версия {name} {version}',
+    sessionsLine: 'Работающие сессии встанут на паузу и потом продолжат.',
+    maybeAvailable: 'Возможно, вышла новая версия {name}',
+    maybeAvailableLine:
+      'Установщик узнаёт об этом только при обновлении. Работающие сессии встанут на паузу и потом продолжат.',
+    update: 'Обновить сейчас',
+    later: 'Позже',
+    updating: '{name} обновляется',
+    updatingLine: 'Когда обновление закончится, сессии продолжат работу.',
+    installed: 'Установлена версия {name} {version}',
+    checkLine: 'Проверьте, что она по-прежнему работает с Moly.',
     check: 'Проверить',
-    failed: 'Что не прошло'
+    checkFailedLine: 'Не прошло: {names}.',
+    moreFailed: 'ещё {count}',
+    checkFailed: 'Что не прошло',
+    failed: 'Не удалось обновить {name}',
+    ready: 'Версия Moly {version} готова',
+    restartLine: 'Перезапустите, чтобы обновить. После этого сессии продолжат работу.',
+    restart: 'Перезапустить сейчас',
+    tryAgain: 'Попробовать ещё раз',
+    savingLine: 'Сначала сохраняем сессии.',
+    molyFailedLine: '{reason} У вас осталась прежняя версия, ничего не потеряно.',
+    updated: 'У вас Moly {version}',
+    updatedLine: 'Сессии остались там же, где были.',
+    whatsNew: 'Что нового',
+    whatsNewIn: 'Что нового в Moly {version}',
+    allChanges: {
+      one: 'Все изменения: {count}',
+      few: 'Все изменения: {count}',
+      many: 'Все изменения: {count}'
+    }
   },
   cliInstall: {
     network: 'Не удалось связаться с сервером загрузки; проверьте подключение к интернету',
@@ -217,10 +243,15 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     lookupExitCode: 'Запрос последней версии остановился с кодом выхода {code}',
     unreadableLatest: 'Канал установки не сообщил версию, которую Moly может прочитать',
     belowMinimum: 'После обновления стоит версия {version}; Moly нужна {minimum} или новее',
+    unchanged: 'Обновление завершилось, но по-прежнему стоит версия {version}',
     toolMissing: '{tool} не найден',
     timedOut: 'Обновление не успело завершиться',
     stopped: 'Обновление остановили до завершения',
-    switchedOff: 'Автообновление Claude Code и Codex выключено'
+    lockedOut: 'Эту CLI обновляет другая запущенная копия Moly. Повторите, когда она закончит',
+    unsupported:
+      'Moly не может обновить {agent} при таком способе установки. Обновите его тем же инструментом, которым устанавливали',
+    nothingNewer:
+      'Установлен {agent} {version}, а Moly нужна версия {minimum} или новее; установщик пока не предлагает ничего новее'
   },
   cliCheck: {
     grokUnchecked: 'Grok {version} ещё не проверен с Moly (проверены: {checked}).'
@@ -231,25 +262,28 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     removalNoLog: '{agent} не оставил журнал сессии там, где его ищет Moly',
     removalLeft: '{path} остался после удаления сессии проверки',
     removalThread: 'Codex всё ещё показывает поток проверки после его удаления',
-    removalPassed: 'Журналы сессий обоих агентов удалены',
-    signInPromptRead:
-      'Запросы входа прочитаны для gh и claude; codex не проверяется, потому что сам открывает браузер',
+    removalPassed: '{agent}: сессия проверки удалена',
+    signInPromptRead: '{bin}: запрос входа прочитан',
     signInPromptUnreadable: '{bin}: {message}',
     notVerified: 'CLI не проверены',
     run: 'Проверить снова',
     checking: 'Проверка…',
     failures: 'Ошибки самопроверки',
+    skipped: 'Не проверено',
     names: {
-      peerRefused: 'Сообщения между сессиями',
-      listAgentsDenied: 'Список других сессий',
-      configOptions: 'Параметры модели и усилия',
-      identityEnv: 'Данные пространства в сессиях',
-      limitEvent: 'События лимитов в реальном времени',
-      molyClaude: 'Команда moly в Claude',
-      molyGrok: 'Команда moly в Grok',
-      molyCodex: 'Команда moly в Codex'
+      peerRefused: 'блокировка чужих сообщений',
+      listAgentsDenied: 'скрытие других сессий',
+      configOptions: 'параметры модели и усилия',
+      identityEnv: 'данные пространства в сессиях',
+      limitEvent: 'события лимитов в реальном времени',
+      sessionRemoval: 'удаление сессии',
+      signInPrompt: 'страница входа',
+      moly: 'команда moly'
     },
     notInstalled: '{bin} не установлен',
+    noLogin: 'Не проверено: нет аккаунта {agent} с выполненным входом',
+    loginsHeldBack:
+      'Не проверено: все аккаунты {agent} с выполненным входом заморожены или исчерпали лимит',
     timeout: 'Проверка не завершилась за {minutes} мин',
     peerRefused: 'Пинг дошёл до контрольной сессии, а не до сессии Moly',
     peerNoDelivery:
@@ -698,8 +732,7 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     macSleepPermissionFailed: 'macOS не изменила разрешение Moly переключать сон: {detail}',
     macSleepPermissionUnreadable:
       'Moly не удалось спросить у sudo, можно ли ей переключать сон Mac ({code}).',
-    macSleepCommandFailed:
-      'Moly не удалось прочитать или переключить сон Mac ({command} {code}).',
+    macSleepCommandFailed: 'Moly не удалось прочитать или переключить сон Mac ({command} {code}).',
     macSleepNotSwitchedOn:
       'sudo не разрешил Moly снова включить сон Mac. Чтобы включить его, выполните в Терминале «sudo pmset -a disablesleep 0».',
     macSleepWatchdogStopped:
@@ -783,6 +816,8 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
     cliRunFailed: 'Не удалось запустить {bin}',
     cliTimedOut: '{bin} не ответил вовремя',
     signInAddress: 'Неожиданный адрес входа от {bin}: {host}',
+    ghLoginUnusable:
+      'Moly не может использовать вход {login} из gh на этом компьютере. Добавьте аккаунт через браузер.',
     signInUnreadable: 'Moly не удалось прочитать вход от {bin}. Попробуйте ещё раз.',
     signInLaunch: 'Не удалось запустить {bin}',
     signInInput: 'Не удалось передать код в {bin}',
@@ -920,8 +955,7 @@ export const errorsAndIntegrations: Pick<Translation<'ru'>, KeysOf<'errors-and-i
         rule: 'нарушает правило своей схемы'
       },
       projectId: 'Moly не может вести оркестратор для проекта {id}',
-      olderThanData:
-        'Эта Moly старше ваших данных. Закройте её и откройте установленную версию.',
+      olderThanData: 'Эта Moly старше ваших данных. Закройте её и откройте установленную версию.',
       nothingSetAside: 'У этого оркестратора нет отложенной доски для восстановления',
       restoreBusy:
         'На доске уже идёт работа. Восстановление заменило бы её, поэтому лучше начать заново.',

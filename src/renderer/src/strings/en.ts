@@ -23,13 +23,13 @@ export const en = {
       'In the Claude app, open Settings → Developer → Edit Config. Add the moly entry to mcpServers in claude_desktop_config.json, then restart the Claude app.',
     chatgptInstructions:
       'In ChatGPT, open Settings → MCP servers → Add server → STDIO. Use the command, args and env fields below.',
-    once: 'This block contains your token and is shown only once. Save it now. If you lose it, Disconnect and connect again.',
+    once: 'This block contains your token and is shown only once. Save it now. If you lose it, disconnect the app and reconnect it.',
     copy: 'Copy setup block',
     copied: 'Copied',
     dismiss: 'Done',
     saveFailed: 'Could not save app access. Try again.',
     connectFailed: 'Could not connect the app. Try again.',
-    disconnectFailed: 'Could not save the disconnection. Try again.',
+    disconnectFailed: 'Could not disconnect the app. Try again.',
     copyFailed: 'Could not copy the setup block. Select and copy it manually.',
     disabledError: 'Turn on Apps on this Mac before connecting an app.',
     spaceMissing: 'This space no longer exists. Choose another space.',
@@ -64,7 +64,7 @@ export const en = {
     add: 'Add connection',
     none: 'None',
     removeConfirm: 'Remove this connection and disconnect every space using it?',
-    waiting: 'Waiting for sign-in in your browser…',
+    waiting: 'Waiting for you to sign in through your browser…',
     cancelled: 'Higgsfield sign-in was cancelled.',
     timedOut: 'Higgsfield sign-in timed out. Please try again.',
     callbackFailed: 'Higgsfield sign-in failed. Return to Moly and try again.',
@@ -327,7 +327,7 @@ export const en = {
   limits: {
     startWindow: 'Auto-start the 5-hour limit',
     autoStartSummary:
-      'When the 5-hour limit resets, Moly sends one tiny message on the cheapest model so the next 5 hours start counting while nobody works. Turn it off per account below.',
+      'When the 5-hour limit resets, Moly sends a short message to the least expensive model to start the next 5-hour period, even if no one is working. You can turn this off for individual accounts below.',
     cadence:
       'Usage is read every {read} min; after a failed read, again in {retries} min, then every {read} min. Sign-in is checked every {check} min.',
     andJoin: '{list} and {last}',
@@ -540,8 +540,7 @@ export const en = {
   },
   strict: {
     linkInvalid: 'Enter a path inside your home folder, such as .nvm or .config/mise',
-    folderUnreadable:
-      'Moly cannot read {path}, so it cannot check it for links to private folders',
+    folderUnreadable: 'Moly cannot read {path}, so it cannot check it for links to private folders',
     linkMolylab: "Moly's own folder is never shared in strict mode",
     linkLibrary: 'Share a folder inside Library, such as Library/Keychains, not Library itself',
     linkStartupFile: 'Shell startup files are never shared in strict mode',
@@ -757,7 +756,8 @@ export const en = {
       'The skill "{name}" is already in the library or occurs more than once in this source.',
     importSelection: 'Choose at least one available skill.',
     importConflict: 'Cannot turn on {name} in {path}: a skill is already there.',
-    gitUrlInvalid: 'Use an https or ssh git URL with a valid folder path and no embedded password.',
+    gitUrlInvalid:
+      'Use an HTTPS or SSH URL for the Git repository. Include a valid folder path and omit the password.',
     gitTreeRefMissing: 'The branch or tag in the link was not found in this repository: {ref}.',
     gitHostKey:
       'The SSH host is not in your known hosts. Connect to it once with ssh or git in a terminal, then try again.',
@@ -1274,8 +1274,7 @@ export const en = {
   },
   mergeGuards: {
     push: "Moly: pushing to {branch} is blocked by this project's merge policy ({policy}). Push your worktree branch instead.",
-    update:
-      "Moly: updating {branch} locally is blocked by this project's merge policy ({policy}).",
+    update: "Moly: updating {branch} locally is blocked by this project's merge policy ({policy}).",
     prMerge:
       "Moly: gh pr merge is blocked by this project's merge policy ({policy}). A human merges.",
     apiMerge:
@@ -1703,25 +1702,25 @@ export const en = {
     export: 'Export diagnostics',
     menu: 'Export Diagnostics…',
     show: 'Show in folder',
-    help: 'Saves one zip in Downloads: Moly’s logs, the build, facts about this computer and the programs it found. No account folders and no chats; known token formats are removed. Look through it before you send it.',
+    help: 'Saves a ZIP file in Downloads with Moly logs and details about the build, this computer and the programs found. The file excludes account folders and chats. Tokens in known formats are redacted. Review the file before sending it.',
     saved: 'Saved {file}.',
     failed: 'The diagnostics could not be saved in {folder}: {reason}',
     timedOut: 'timed out',
     readme: [
       'Moly diagnostics',
       '',
-      'This zip helps an engineer see why Moly misbehaved on this computer. It holds:',
-      '- build.json: the Moly build and the Electron, Chrome and Node versions inside it',
+      'This ZIP file helps diagnose problems with Moly on this computer. It contains:',
+      '- build.json: which build of Moly this is and the Electron, Chrome and Node versions inside it',
       '- system.json: the system version, processor, language, memory, displays and Moly’s own folders',
-      '- environment.json: the folders on PATH, a few variables that say where programs are found, and the names of all other variables without their values',
-      '- programs.json: where Moly found claude, codex, grok, gh, git and Git Bash, their versions, or why it could not',
+      '- environment.json: folders on PATH, selected environment variables used to locate programs and the names of all other variables without their values',
+      '- programs.json: paths and versions for claude, codex, grok, gh, git and Git Bash, or why Moly could not find them',
       '- shims/: the launcher files Moly writes, and the names, sizes and dates of everything else in that folder',
-      '- logs/: the last part of exit.log, start.log and restart-problems.jsonl; listing.json says which were missing or could not be read',
+      '- logs/: the last lines of exit.log, start.log and restart-problems.jsonl. The listing.json file identifies missing or unreadable files',
       '',
-      'It never holds account folders, chats, settings, projects or saved keys. Known token formats are replaced with [redacted].',
+      'The archive excludes account folders, chats, settings, projects and saved keys. Tokens in known formats are replaced with [redacted].',
       'Paths still show your user name and folder names.',
       '',
-      'Look through it before you send it.'
+      'Review the file before sending it.'
     ].join('\n')
   },
   app: {
@@ -1838,7 +1837,7 @@ export const en = {
     days: 'Days',
     time: 'Time',
     awake:
-      'Runs happen only while the Mac is awake and Moly is open. A run missed meanwhile is skipped.',
+      'Scheduled runs require your Mac to be awake and Moly to be open. Missed runs are skipped.',
     next: 'Next run {when}',
     pausedWord: 'Paused',
     pausedHint:
@@ -1961,12 +1960,13 @@ export const en = {
     idleReaperInvalid: 'Enter a whole number of minutes greater than zero.',
     keepAgentsUpdated: 'Keep Claude Code and Codex up to date',
     keepAgentsUpdatedHelp:
-      'Moly checks once a day and updates a CLI while none of its sessions is working. Running sessions restart on the new version when they next go idle.',
+      'Moly checks once a day. When this is on, it also updates a CLI by itself while none of its sessions is working. Otherwise a card at the bottom right offers the update: working sessions restart on the new version and continue.',
     cliUpdates: {
       versions: 'Installed: {installed} · Latest: {latest}',
       notFound: 'not found',
       unreadable: 'version could not be read',
       notChecked: 'not checked yet',
+      notReported: 'not reported by its installer',
       checking: 'Checking…',
       updated: 'Updated {time}',
       neverUpdated: 'Not updated by Moly yet',
@@ -2075,6 +2075,32 @@ export const en = {
       'Goal summaries, “done” notes and the orchestrator’s replies are written in this language.',
     about: 'About',
     build: 'Moly {version} · built {builtAt}',
+    updatesFromReleases: 'Updates come from Moly’s releases on GitHub.',
+    releaseUpdate: {
+      checkNow: 'Check now',
+      checking: 'Checking for updates…',
+      upToDate: 'Moly is up to date.',
+      downloading: 'Downloading Moly {version}…',
+      downloaded: 'Moly {version} is downloaded.',
+      checkFailed: 'Could not check for updates: {reason}',
+      downloadFailed: 'Could not download Moly {version}: {reason}',
+      installFailed: 'Could not install Moly {version}: {reason}',
+      log: 'Moly could not check for, download or install a release: {detail}',
+      reason: {
+        badAnswer: 'the update server gave an unexpected answer.',
+        unexpected: 'an unexpected error ({code}).',
+        unreachable: 'the update server could not be reached ({code}).',
+        noFile: 'the latest release has no update file for this system.',
+        damaged: 'the downloaded file is damaged.',
+        foreignSignature: 'the downloaded file is not signed by Moly’s publisher.',
+        signatureUnread: 'the signature of the downloaded file could not be checked.',
+        systemRefused: 'macOS did not accept it. {detail}',
+        systemSilent: 'macOS did not answer in time.',
+        notFinished: 'the installation did not finish.',
+        installerNotStarted: 'the installer could not be started ({code}).',
+        notThisComputer: 'MOLY_UPDATE_FEED must be an http address with a port on this computer.'
+      }
+    },
     changelog: 'Changelog',
     help: 'Help',
     accounts: 'Accounts',
@@ -2098,10 +2124,11 @@ export const en = {
     version: 'v{version}',
     aboutVersion: 'About Moly {version}',
     cliMissing: 'not installed',
-    openChangelog: 'Open'
+    openChangelog: 'Open',
+    changeGroups: { new: 'New', improved: 'Improved', fixed: 'Fixed' }
   },
   accounts: {
-    lead: 'Adding an account opens the official sign-in in your browser.',
+    lead: 'Adding an account opens the official sign-in page in your browser.',
     github: 'GitHub',
     none: 'No accounts yet.',
     add: 'Add account',
@@ -2119,10 +2146,15 @@ export const en = {
     signedOutSince: 'noticed {time}',
     signingIn: 'Signing in…',
     starting: 'Starting sign-in…',
-    waiting: 'Finish signing in in your browser.',
+    waiting: 'Use your browser to finish signing in.',
     sameEmail: 'Same email as {label} — added as a separate profile',
     remove: 'Remove',
     removeConfirm: 'Removes the account from Moly and deletes its folder.',
+    ghConnect: 'Connect {login}',
+    ghConnectHint: 'Already signed in to gh on this computer. No browser needed.',
+    disconnect: 'Disconnect',
+    disconnectConfirm:
+      'Disconnects the account from every space and deletes its folder in Moly. gh in your terminal stays signed in.',
     codeCopied: 'Code copied. Paste it on the GitHub page that opened.',
     copyCode: 'Copy code',
     openGithub: 'Open GitHub',
@@ -2647,13 +2679,14 @@ export const en = {
     checking: 'Checking…',
     freeUp: 'Free up',
     freeUpAll: 'Free up all',
-    freeAllConfirm: 'Free {size}? Chats and rewind points go to the Trash, the rest is deleted.',
+    freeAllConfirm:
+      'Free {size}? Chats and checkpoints go to the Trash. The other listed items are permanently deleted.',
     move: 'Move',
     delete: 'Delete',
     cancel: 'Cancel',
     inTrash: 'In the Trash',
     freed: 'Freed',
-    trashNote: 'Moved to Trash. Empty the Trash to get the space back.',
+    trashNote: 'Moved to the Trash. Empty the Trash to free up space.',
     recycleFailed: '{path} could not be moved to the Recycle Bin.',
     stuckDeletes:
       'Windows did not take these deleted items into the Recycle Bin. Moly keeps them and tries again when it quits:',
@@ -2674,20 +2707,20 @@ export const en = {
         many: 'Downloaded packages in {count} idle worktrees'
       },
       chats: 'Chat logs older than {days} days',
-      checkpoints: 'Rewind points of deleted chats'
+      checkpoints: 'Checkpoints for deleted chats'
     },
     why: {
       worktrees:
         'Their work is merged, nothing is left unsaved, and nobody opened them for {days} days',
       packages: 'An agent downloads them again the next time this worktree is used',
       chats: 'Only chats of sessions Moly no longer shows',
-      checkpoints: 'Nothing can return to them'
+      checkpoints: 'The chats these checkpoints belong to have been deleted'
     },
     confirm: {
-      worktrees: 'Delete {size} of merged worktrees for good?',
-      packages: 'Delete {size} of downloaded packages for good?',
-      chats: 'Move {size} of old chats to the Trash?',
-      checkpoints: 'Move {size} of rewind points to the Trash?'
+      worktrees: 'Permanently delete merged worktrees ({size})?',
+      packages: 'Permanently delete downloaded packages ({size})?',
+      chats: 'Move old chats ({size}) to the Trash?',
+      checkpoints: 'Move checkpoints ({size}) to the Trash?'
     },
     went: {
       worktrees: 'Worktree · {title}',
@@ -2704,7 +2737,7 @@ export const en = {
         worktrees: 'Merged worktrees',
         packages: 'Downloaded packages',
         chats: 'Old chat logs',
-        checkpoints: 'Rewind points of deleted chats'
+        checkpoints: 'Checkpoints for deleted chats'
       },
       nothingFreed: 'Nothing freed',
       freed: 'Freed {size}',
@@ -2731,8 +2764,8 @@ export const en = {
           many: '{count} chat logs'
         },
         checkpoints: {
-          one: '{count} rewind point',
-          many: '{count} rewind points'
+          one: '{count} checkpoint',
+          many: '{count} checkpoints'
         }
       },
       reason: {
@@ -2770,12 +2803,35 @@ export const en = {
     settings: 'Rename, remove, choose spaces and GitHub or Linear accounts:',
     openSettings: 'Settings'
   },
-  cliBanner: {
-    claude: 'Claude Code was updated. Check that it still works with Moly.',
-    codex: 'Codex was updated. Check that it still works with Moly.',
-    both: 'Claude Code and Codex were updated. Check that they still work with Moly.',
+  updateCard: {
+    title: 'Updates',
+    available: '{name} {version} is available',
+    sessionsLine: 'Its working sessions pause for the update, then carry on.',
+    maybeAvailable: 'A newer {name} may be available',
+    maybeAvailableLine:
+      'Its installer finds out only by updating. Working sessions pause, then carry on.',
+    update: 'Update now',
+    later: 'Later',
+    updating: 'Updating {name}',
+    updatingLine: 'Its sessions carry on when it’s done.',
+    installed: '{name} {version} is installed',
+    checkLine: 'Check that it still works with Moly.',
     check: 'Check now',
-    failed: 'See what failed'
+    checkFailedLine: 'Did not pass: {names}.',
+    moreFailed: '{count} more',
+    checkFailed: 'See what failed',
+    failed: '{name} wasn’t updated',
+    ready: 'Moly {version} is ready',
+    restartLine: 'Restart to update. Your sessions carry on.',
+    restart: 'Restart now',
+    tryAgain: 'Try again',
+    savingLine: 'Saving your sessions first.',
+    molyFailedLine: '{reason} You’re still on the version you had, and nothing is lost.',
+    updated: 'You’re on Moly {version}',
+    updatedLine: 'Your sessions are where you left them.',
+    whatsNew: 'What’s new',
+    whatsNewIn: 'What’s new in Moly {version}',
+    allChanges: { one: 'See 1 change', many: 'All {count} changes' }
   },
   date: {
     months: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
@@ -2996,6 +3052,7 @@ export const en = {
     restartedLine: 'Moly restarted and asked to continue',
     reopenedLine: 'Moly reopened and asked to continue',
     switchedLine: 'Moly switched the account and asked to continue',
+    updatedLine: 'Moly stopped the agent for an update and asked to continue',
     limitResetLine: 'The limit reset and Moly asked to continue',
     askedToContinueLine: 'Moly asked to continue',
     waitMovedOnLine: 'An item waits on you, so Moly asked to move on',
@@ -3014,6 +3071,11 @@ export const en = {
       one: 'Moly restarted and stopped 1 background task',
       many: 'Moly restarted and stopped {count} background tasks'
     },
+    tasksStoppedByUpdate: {
+      one: 'Moly stopped 1 background task for an update',
+      many: 'Moly stopped {count} background tasks for an update'
+    },
+    movedToUpdate: 'This session now runs on {agent} {version}',
     backgroundStopped: 'Stopped: {work}',
     stoppedFromSession: 'Stopped from session “{name}”',
     viewHandover: 'View handover',
@@ -3154,8 +3216,6 @@ export const en = {
     turn: 'Running turn',
     background: 'Background work',
     queued: { one: '1 queued prompt', many: '{count} queued prompts' },
-    installed: 'A new version is installed',
-    restartNow: 'Restart now',
     checkFailed: 'Could not check the installed version of Moly.'
   },
   tray: {
@@ -3164,6 +3224,55 @@ export const en = {
     waiting: {
       one: 'Moly · {count} session needs you',
       many: 'Moly · {count} sessions need you'
+    }
+  },
+  star: {
+    give: 'Give a star',
+    given: 'Star given',
+    send: 'Send',
+    sent: 'Sent',
+    later: 'Not now',
+    close: 'Close',
+    from: 'from @{login}',
+    accounts: 'Which account gives it',
+    unexpected: 'Could not complete the action. Try again.',
+    failed:
+      'GitHub did not take the star from @{login}. Check that the account is signed in and try again.',
+    medal: {
+      title: 'Who’s a good dog?',
+      body: 'Give Moly a star on GitHub so others can find her.',
+      thanks: 'Moly is a good dog!',
+      thanksBody: 'Thank you, the star is on GitHub.'
+    },
+    catch: {
+      title: 'Moly can’t reach the star',
+      body: 'Help her: give Moly a star on GitHub.',
+      thanks: 'Caught it!',
+      thanksBody: 'Thank you, the star is on GitHub.'
+    },
+    sky: {
+      title: 'One star is missing',
+      body: 'Put it up on GitHub and more people will find Moly.',
+      thanks: 'Every star is in place',
+      thanksBody: 'Thank you, yours is on GitHub.'
+    },
+    peek: {
+      title: 'Do you like Moly?',
+      body: 'A star on GitHub helps others find her.',
+      thanks: 'Thank you!',
+      thanksBody: 'The star is on GitHub.'
+    },
+    fall: {
+      title: 'We caught a star for Moly',
+      body: 'Send it to GitHub?',
+      thanks: 'Off to GitHub!',
+      thanksBody: 'Thank you for the star.'
+    },
+    corner: {
+      title: 'Woof! Will you give me a star?',
+      body: 'On GitHub, one click.',
+      thanks: 'Woof! Thank you!',
+      thanksBody: 'The star is on GitHub.'
     }
   },
   quitOffer: {
@@ -3275,10 +3384,15 @@ export const en = {
     lookupExitCode: 'Asking for the latest version stopped with exit code {code}',
     unreadableLatest: 'The install channel reported no version Moly can read',
     belowMinimum: 'The update left version {version}; Moly needs {minimum} or newer',
+    unchanged: 'The update finished, but version {version} is still installed',
     toolMissing: '{tool} was not found',
     timedOut: 'The update did not finish in time',
     stopped: 'The update was stopped before it finished',
-    switchedOff: 'Keeping Claude Code and Codex up to date is switched off'
+    lockedOut: 'Another running copy of Moly is updating this CLI. Try again when it finishes',
+    unsupported:
+      'Moly cannot update {agent} the way it is installed. Update it with the tool that installed it',
+    nothingNewer:
+      '{agent} {version} is older than the {minimum} Moly needs, and its installer offers nothing newer yet'
   },
   cliCheck: {
     grokUnchecked: 'Grok {version} has not been checked with Moly (checked: {checked}).'
@@ -3289,25 +3403,27 @@ export const en = {
     removalNoLog: '{agent} kept no session log where Moly looks for it',
     removalLeft: "{path} stayed after removing the check's session",
     removalThread: "Codex still lists the check's thread after deleting it",
-    removalPassed: "Both agents' session logs were removed",
-    signInPromptRead:
-      'Sign-in prompts read for gh and claude; codex is not checked because it opens the browser itself',
+    removalPassed: "{agent}: the check's session was removed",
+    signInPromptRead: '{bin}: the sign-in prompt was read',
     signInPromptUnreadable: '{bin}: {message}',
     notVerified: 'CLI not verified',
     run: 'Check again',
     checking: 'Checking…',
     failures: 'Self-check failures',
+    skipped: 'Not checked',
     names: {
-      peerRefused: 'Peer messaging',
-      listAgentsDenied: 'Listing other sessions',
-      configOptions: 'Model and effort options',
-      identityEnv: 'Space identity in sessions',
-      limitEvent: 'Live limit events',
-      molyClaude: 'moly command in Claude',
-      molyGrok: 'moly command in Grok',
-      molyCodex: 'moly command in Codex'
+      peerRefused: 'blocking other sessions’ messages',
+      listAgentsDenied: 'hiding other sessions',
+      configOptions: 'model and effort options',
+      identityEnv: 'space identity in sessions',
+      limitEvent: 'live limit events',
+      sessionRemoval: 'session removal',
+      signInPrompt: 'sign-in page',
+      moly: 'moly command'
     },
     notInstalled: '{bin} not installed',
+    noLogin: 'Not checked: no signed-in {agent} account',
+    loginsHeldBack: 'Not checked: every signed-in {agent} account is frozen or at its limit',
     timeout: 'The check did not finish within {minutes} min',
     peerRefused: 'The ping reached the control session and not the Moly session',
     peerNoDelivery: 'Peer messaging reached no session; the check proves nothing',
@@ -4127,6 +4243,7 @@ export const en = {
           'restore-app': 'Putting the previous version back',
           clean: 'Removing what the update left behind'
         },
+        noReason: 'No reason was saved.',
         stepFailed: '{step} failed: {reason}',
         noWindow: 'The new version did not open its window within {seconds} seconds.',
         quit: 'The new version quit before it opened its window ({detail}).',
@@ -4638,10 +4755,13 @@ export const en = {
     },
     selfUpdate: {
       title: 'Updates',
-      ready: { one: 'Update ready · 1 task', many: 'Update ready · {count} tasks' },
+      ready: {
+        one: 'Moly {version} is ready · 1 task',
+        many: 'Moly {version} is ready · {count} tasks'
+      },
       update: 'Update Moly from its own project',
       updateLine: {
-        on: 'Moly installs and restarts itself with the work it merges here.',
+        on: 'Moly prepares an update from the work it merges here and offers a restart into it. Unless you choose Later, it restarts by itself after 15 quiet minutes.',
         off: 'Moly stays as installed; you update it yourself.'
       },
       manualOnWindows:
@@ -4907,7 +5027,7 @@ export const en = {
         changeSetting:
           "Change one of this orchestrator's settings, as the settings page does: who builds (whoBuilds: levels, each with agent, model, effort and upTo, in order up to complexity 10, and planner with agent, model, effort), run all tests (runAllTests: stops-and-every-10, stops or off), tests per task (testsPerTask: own or all), tasks at once (tasksAtOnce: auto, a number, or null for no cap), merge on its own (mergeOnItsOwn), decide questions after (decideQuestionsAfterMinutes: minutes, or null to wait for the author), always ask before (alwaysAskBefore: the full list of reasons), or fast mode for every builder, checker and planner of the work, running ones included (fastMode: on, off, or until-reset, which turns it off by itself at the nearest weekly reset). Only when the author asks for it in their own message; refused in any other turn. Returns the setting with its value before and after; tell the author both. For fast mode it also returns until, when it turns off by itself, and withoutFastMode, the running sessions whose agent has none and go on as usual; tell the author both. No other setting can be changed from here.",
         updateMoly:
-          'Install the last verified Moly update, as Restart now on the update notice does. Only when the author asks in their own message; refused in any other turn or when no verified update is ready. Returns the verified commit before starting the soft restart.',
+          'Install the last verified Moly update, as Restart on the update card does. Only when the author asks in their own message; refused in any other turn or when no verified update is ready. Returns the verified commit before starting the soft restart.',
         fixPull:
           "Send what an opened pull request needs (failed checks, a conflict or remarks) to the builder of one of its tasks, by the pull request's number and the task's id. Use it when the author says which task should fix it."
       },
@@ -5169,7 +5289,7 @@ export const en = {
     title: 'Jira',
     none: 'None',
     scopeTitle: '{name} · Jira',
-    lead: "Lets this space take Jira tickets into new worktrees. Moly reads Jira with the space's API token and never gives it to agents.",
+    lead: "Create worktrees from Jira tickets. Moly uses this space's API token to read Jira data and never shares it with agents.",
     key: {
       title: '1. Jira connection',
       detail: 'Choose a Jira site under Accounts in this space’s settings.',
@@ -5180,7 +5300,7 @@ export const en = {
     },
     source: {
       title: '2. Tickets in New worktree',
-      detail: 'New worktree › From ticket lists the first 50 issues the filter finds.',
+      detail: 'New worktree › From ticket lists the first 50 tickets that match the filter.',
       countNone: 'The filter finds no tickets',
       count: {
         one: 'The filter finds 1 ticket',
@@ -5192,7 +5312,7 @@ export const en = {
     },
     filter: {
       title: 'Filter',
-      lead: 'A JQL query for the tickets this space lists. Leave it empty for your open issues.',
+      lead: 'Use a JQL query to choose which tickets appear in this space. Leave the field blank to see your open tickets.',
       label: 'JQL filter',
       save: 'Save filter'
     },
@@ -5202,8 +5322,8 @@ export const en = {
       token: 'API token',
       tokenEmpty: 'Paste a Jira API token.',
       tokenMalformed: 'This does not look like a Jira API token. Paste it again.',
-      badEmail: 'Enter the email of the Atlassian account the token belongs to.',
-      rejected: 'Jira rejected this email or API token. Check them and try again.',
+      badEmail: 'Enter the email address of the Atlassian account that owns the token.',
+      rejected: 'Jira rejected this email address or API token. Check them and try again.',
       refused: 'Jira refused access to this site. Check the account permissions.',
       notJira: 'No Jira was found at this address. Check the site address.',
       failed: 'Could not verify the Jira site. Try again.',
@@ -5256,7 +5376,7 @@ export const en = {
     api: {
       badSite: 'Use a Jira Cloud site origin such as https://team.atlassian.net.',
       badPath: 'Use a Jira REST v2 resource path.',
-      keyRejected: 'Jira rejected this email or API token. Check them and try again.',
+      keyRejected: 'Jira rejected this email address or API token. Check them and try again.',
       forbidden: 'Jira refused access. Check the account permissions.',
       notFound: 'This Jira resource was not found or is not visible to this account.',
       busy: 'Jira is rate limiting requests. Try again later.',
@@ -5657,15 +5777,13 @@ export const en = {
     lidOutputUnreadable: 'Moly could not read Windows’ lid action from what powercfg printed.',
     lidBackupUnreadable:
       'Moly could not read the lid action it saved in {path}. Check “When I close the lid” in Windows’ power options, then delete that file.',
-    lidWatchdogArguments:
-      'The lid watchdog needs Moly’s process id and log file, or --restore.',
+    lidWatchdogArguments: 'The lid watchdog needs Moly’s process id and log file, or --restore.',
     lidWatchdogNotStarted:
       'Moly could not start the helper that puts the lid action back if Moly is closed unexpectedly: {reason}',
     macUserNameUnsafe:
       'Moly cannot allow sleep switching for the account name “{user}”: macOS’ sudo rules cannot hold it safely.',
     macSleepUnreadable: 'Moly could not tell from pmset whether Mac sleep is switched off.',
-    macSleepPermissionFailed:
-      'macOS did not change Moly’s permission to switch sleep: {detail}',
+    macSleepPermissionFailed: 'macOS did not change Moly’s permission to switch sleep: {detail}',
     macSleepPermissionUnreadable:
       'Moly could not ask sudo whether it may switch Mac sleep ({code}).',
     macSleepCommandFailed: 'Moly could not read or switch Mac sleep ({command} {code}).',
@@ -5751,6 +5869,8 @@ export const en = {
     cliRunFailed: '{bin} could not be run',
     cliTimedOut: '{bin} did not answer in time',
     signInAddress: 'Unexpected sign-in address from {bin}: {host}',
+    ghLoginUnusable:
+      'Moly cannot use the {login} sign-in from gh on this computer. Add the account through the browser.',
     signInUnreadable: 'Moly could not read the sign-in from {bin}. Try again.',
     signInLaunch: 'Could not start {bin}',
     signInInput: 'Could not pass the code to {bin}',
@@ -6512,9 +6632,9 @@ export const en = {
     files: { one: '1 file', many: '{count} files' },
     running: 'Running. Available when this reply finishes',
     busy: 'Restore waits for {chats} to finish',
-    noPointFailed: 'No restore point: {reason}',
-    noPointDropped: 'No restore point: only the latest {count} replies are kept',
-    noPointNone: 'No restore point was saved for this reply',
+    noPointFailed: 'No checkpoint: {reason}',
+    noPointDropped: 'Checkpoints are kept only for the last {count} replies',
+    noPointNone: 'No checkpoint was saved for this reply',
     undone: 'Undone',
     restoreTitle: 'Restore files to before this reply?',
     undoes: 'Undoes this reply and every later one',
@@ -6594,7 +6714,7 @@ type CopyOverrides<T> = { [K in keyof T]?: T[K] extends string ? string : CopyOv
 export const windowsCopy: CopyOverrides<typeof en> = {
   schedules: {
     awake:
-      'Runs happen only while the PC is awake and Moly is open. A run missed meanwhile is skipped.',
+      'Scheduled runs require your PC to be awake and Moly to be open. Missed runs are skipped.',
     outcome: { missed: 'Skipped: the PC was asleep or Moly was closed' }
   },
   apps: {
@@ -6717,12 +6837,12 @@ export const windowsCopy: CopyOverrides<typeof en> = {
     keptByMoly: 'kept by Moly on this PC',
     showTitle: 'Show {kind} in File Explorer',
     freeAllConfirm:
-      'Free {size}? Chats and rewind points go to the Recycle Bin, the rest is deleted.',
+      'Free {size}? Chats and checkpoints go to the Recycle Bin. The other listed items are permanently deleted.',
     inTrash: 'In the Recycle Bin',
-    trashNote: 'Moved to the Recycle Bin. Empty the Recycle Bin to get the space back.',
+    trashNote: 'Moved to the Recycle Bin. Empty the Recycle Bin to free up space.',
     confirm: {
-      chats: 'Move {size} of old chats to the Recycle Bin?',
-      checkpoints: 'Move {size} of rewind points to the Recycle Bin?'
+      chats: 'Move old chats ({size}) to the Recycle Bin?',
+      checkpoints: 'Move checkpoints ({size}) to the Recycle Bin?'
     }
   },
   chat: {

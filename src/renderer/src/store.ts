@@ -36,6 +36,7 @@ import type {
   QuickReplyState,
   AccountHealth,
   AccountKind,
+  AccountLoginOptions,
   AgentKind,
   AppState,
   CliInstallEvent,
@@ -68,6 +69,7 @@ import type {
   SettingsView,
   SwitchOffer,
   SpaceSwitchOffer,
+  StarOffer,
   Vendor
 } from '../../shared/types'
 import type { BatchInput, PinsState } from '../../shared/frontend-mode'
@@ -120,11 +122,6 @@ import {
   type BoardPageId,
   type BoardView
 } from './board-menu'
-
-export interface AccountLoginOptions {
-  label?: string
-  accountId?: string
-}
 
 // "starting" is the renderer's own wait for main to accept the start, and "cli-missing" a start main
 // refused because the agent's CLI is missing, which Install can fix; main reports the rest.
@@ -200,7 +197,7 @@ export async function moveSessions(sessions: Session[], account: AiAccount): Pro
 
 export type NewTaskRequest = { projectId: string | null; from?: 'ticket'; spaceId?: string }
 
-export type SettingsFocus = 'identity' | { accountId: string } | null
+export type SettingsFocus = 'identity' | 'self-check' | { accountId: string } | null
 
 interface SettingsLocation {
   settingsView: SettingsView | null
@@ -227,7 +224,27 @@ interface PendingReveal {
   loaded: boolean
 }
 
+// How the author answers the star question on screen. accountId is null until one is chosen.
+export interface StarAnswer {
+  accountId: string | null
+  busy: boolean
+  error: string | null
+  given: boolean
+}
+
+export const NO_STAR_ANSWER: StarAnswer = {
+  accountId: null,
+  busy: false,
+  error: null,
+  given: false
+}
+
 interface MolyStore {
+  // The GitHub star question not yet answered; here so it outlives a language remount.
+  starOffer: StarOffer | null
+  // The starOffer on screen, the same object; any other one still waits.
+  shownStarOffer: StarOffer | null
+  starAnswer: StarAnswer
   orchestrators: Record<string, OrchestratorState>
   orchestratorsLoaded: boolean
   // What on this Mac, full memory or load, kept each project's queued tasks from starting at its
@@ -354,6 +371,9 @@ interface MolyStore {
 }
 
 export const useMoly = create<MolyStore>(() => ({
+  starOffer: null,
+  shownStarOffer: null,
+  starAnswer: NO_STAR_ANSWER,
   skillsPage: 'overview',
   skillsSection: null,
   resumeNotices: [],

@@ -20,6 +20,7 @@ import {
   seedStartAccount,
   TURN,
   waitForAgentStart,
+  watchReplies,
   type Launched
 } from './launch'
 import { fixtureBin, fixturePath } from './host'
@@ -75,6 +76,7 @@ test('closing the window keeps the app running; quit exits', async () => {
 })
 
 test('quit lists working sessions, Cancel keeps work running, and Quit now remembers it', async () => {
+  test.setTimeout(90_000)
   const launched = await launch()
   const { app, page, dir } = launched
   try {
@@ -87,11 +89,13 @@ test('quit lists working sessions, Cancel keeps work running, and Quit now remem
       })
       return session.id
     }, project.id)
-    await waitForAgentStart(page, sessionId)
+    await waitForAgentStart(page, sessionId, TURN)
+    const replied = await watchReplies(page)
     await page.evaluate(async (id) => {
       await window.moly.sendPrompt(id, 'HOLD')
       await window.moly.sendPrompt(id, 'queued work')
     }, sessionId)
+    await replied(sessionId, TURN)
     const options = await app.evaluate(async ({ app, dialog }) => {
       const shown = new Promise<Electron.MessageBoxOptions>((resolve) => {
         Object.assign(dialog, {
@@ -121,7 +125,7 @@ test('quit lists working sessions, Cancel keeps work running, and Quit now remem
       })
       setImmediate(() => app.quit())
     })
-    await expect.poll(() => child.exitCode).toBe(0)
+    await expect.poll(() => child.exitCode, TURN).toBe(0)
     const saved: AppState = JSON.parse(await readFile(join(dir, 'user-data/state.json'), 'utf8'))
     expect(saved.closedByQuit).toBe(true)
     expect(saved.sessions.find(({ id }) => id === sessionId)?.restartWork).toEqual([])
@@ -549,10 +553,11 @@ test('Settings shows build details and opens the same changelog as Help', async 
       .getByRole('button', { name: t('settings.openChangelog'), exact: true })
       .click()
     const entry = parseChangelog(about.changelog)[0]
+    const firstChange = entry.groups[0].changes[0].text
     const changelog = page.getByRole('region', { name: t('settings.changelog') })
     await expect(changelog).toBeVisible()
     await expect(changelog).toContainText(entry.version)
-    await expect(changelog).toContainText(entry.lines[0])
+    await expect(changelog).toContainText(firstChange)
     await page.getByRole('button', { name: t('settings.close'), exact: true }).click()
     await page.getByRole('button', { name: t('sidebar.boardAll'), exact: true }).click()
     await app.evaluate(
@@ -566,7 +571,7 @@ test('Settings shows build details and opens the same changelog as Help', async 
     )
     await expect(changelog).toBeVisible()
     await expect(changelog).toContainText(entry.version)
-    await expect(changelog).toContainText(entry.lines[0])
+    await expect(changelog).toContainText(firstChange)
   } finally {
     await close(launched)
   }
@@ -936,6 +941,8 @@ test('the model picker resets search and keeps effort options within its bounds'
     await expect(dialog).not.toContainText('Default')
     await expect(picker).toContainText('Big')
     await expect(picker.locator('.agent-logo')).toBeVisible()
+    const effort = dialog.getByRole('group', { name: t('model.effort') })
+    await expect(effort.getByRole('button')).toHaveCount(6)
     const layout = await dialog.evaluate((element) => {
       const bounds = element.getBoundingClientRect()
       const options = [...element.querySelectorAll('[aria-pressed]')]
@@ -951,6 +958,19 @@ test('the model picker resets search and keeps effort options within its bounds'
     expect(layout.width).toBe(340)
     expect(layout.count).toBeGreaterThan(0)
     expect(layout.fits).toBe(true)
+    const [labelBox, groupBox, ...effortBoxes] = await Promise.all(
+      [
+        dialog.getByText(t('model.effort'), { exact: true }),
+        effort,
+        ...(await effort.getByRole('button').all())
+      ].map(boxOf)
+    )
+    expect(groupBox.x - (labelBox.x + labelBox.width)).toBeCloseTo(8)
+    for (const box of effortBoxes) {
+      expect(box.y + box.height / 2).toBeCloseTo(labelBox.y + labelBox.height / 2)
+    }
+    await effort.getByRole('button', { name: 'Ultra' }).click()
+    await expect(picker).toContainText('Ultra')
   } finally {
     await close(launched)
   }

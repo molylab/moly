@@ -341,12 +341,35 @@ export const errorsAndIntegrations: Pick<Translation<'fr'>, KeysOf<'errors-and-i
       codexSessions: 'Conversations Codex'
     }
   },
-  cliBanner: {
-    claude: 'Claude Code a été mis à jour. Vérifiez qu’il fonctionne toujours avec Moly.',
-    codex: 'Codex a été mis à jour. Vérifiez qu’il fonctionne toujours avec Moly.',
-    both: 'Claude Code et Codex ont été mis à jour. Vérifiez qu’ils fonctionnent toujours avec Moly.',
+  updateCard: {
+    title: 'Mises à jour',
+    available: '{name} {version} est disponible',
+    sessionsLine: 'Ses sessions actives se mettent en pause, puis reprennent.',
+    maybeAvailable: 'Une version plus récente de {name} existe peut-être',
+    maybeAvailableLine:
+      'Son installateur ne le sait qu’en mettant à jour. Les sessions actives se mettent en pause, puis reprennent.',
+    update: 'Mettre à jour maintenant',
+    later: 'Plus tard',
+    updating: 'Mise à jour de {name}',
+    updatingLine: 'Ses sessions reprennent une fois la mise à jour terminée.',
+    installed: '{name} {version} est installé',
+    checkLine: 'Vérifiez qu’il fonctionne toujours avec Moly.',
     check: 'Vérifier',
-    failed: 'Voir ce qui a échoué'
+    checkFailedLine: 'Échec : {names}.',
+    moreFailed: '{count} autres',
+    checkFailed: 'Voir ce qui a échoué',
+    failed: '{name} n’a pas été mis à jour',
+    ready: 'Moly {version} est prête',
+    restartLine: 'Redémarrez pour mettre à jour. Vos sessions reprennent ensuite.',
+    restart: 'Redémarrer maintenant',
+    tryAgain: 'Réessayer',
+    savingLine: 'Vos sessions sont d’abord enregistrées.',
+    molyFailedLine: '{reason} Vous gardez la version précédente et rien n’est perdu.',
+    updated: 'Vous êtes sur Moly {version}',
+    updatedLine: 'Vos sessions sont là où vous les avez laissées.',
+    whatsNew: 'Nouveautés',
+    whatsNewIn: 'Nouveautés de Moly {version}',
+    allChanges: { one: 'Voir {count} changement', many: 'Voir les {count} changements' }
   },
   cliInstall: {
     network: 'Impossible de joindre le serveur de téléchargement ; vérifiez la connexion internet',
@@ -373,10 +396,16 @@ export const errorsAndIntegrations: Pick<Translation<'fr'>, KeysOf<'errors-and-i
     unreadableLatest: 'Le canal d’installation n’a indiqué aucune version lisible par Moly',
     belowMinimum:
       'La mise à jour a laissé la version {version} ; Moly demande {minimum} ou plus récente',
+    unchanged: 'La mise à jour est terminée, mais la version {version} est toujours installée',
     toolMissing: '{tool} est introuvable',
     timedOut: 'La mise à jour ne s’est pas terminée à temps',
     stopped: 'La mise à jour a été arrêtée avant la fin',
-    switchedOff: 'La mise à jour automatique de Claude Code et Codex est désactivée'
+    lockedOut:
+      'Une autre copie de Moly en cours d’exécution met à jour cette CLI. Réessayez quand elle aura terminé',
+    unsupported:
+      'Moly ne peut pas mettre à jour {agent} tel qu’il est installé. Mettez-le à jour avec l’outil qui l’a installé',
+    nothingNewer:
+      '{agent} {version} est antérieur à la version {minimum} requise par Moly, et son installateur ne propose encore rien de plus récent'
   },
   cliCheck: {
     grokUnchecked: 'Grok {version} n’a pas été vérifié avec Moly (versions vérifiées : {checked}).'
@@ -387,25 +416,28 @@ export const errorsAndIntegrations: Pick<Translation<'fr'>, KeysOf<'errors-and-i
     removalNoLog: '{agent} n’a laissé aucun journal de session là où Moly le cherche',
     removalLeft: '{path} est resté après la suppression de la session de vérification',
     removalThread: 'Codex liste encore le fil de la vérification après sa suppression',
-    removalPassed: 'Les journaux de session des deux agents ont été supprimés',
-    signInPromptRead:
-      'Invites de connexion lues pour gh et claude ; codex n’est pas vérifié, car il ouvre lui-même le navigateur',
+    removalPassed: '{agent} : la session de la vérification a été supprimée',
+    signInPromptRead: '{bin} : l’invite de connexion a été lue',
     signInPromptUnreadable: '{bin} : {message}',
     notVerified: 'CLI non vérifié',
     run: 'Revérifier',
     checking: 'Vérification…',
     failures: 'Échecs de l’autovérification',
+    skipped: 'Non vérifié',
     names: {
-      peerRefused: 'Messages entre sessions',
-      listAgentsDenied: 'Liste des autres sessions',
-      configOptions: 'Options de modèle et d’effort',
-      identityEnv: 'Identité de l’espace dans les sessions',
-      limitEvent: 'Événements de limite en direct',
-      molyClaude: 'Commande moly dans Claude',
-      molyGrok: 'Commande moly dans Grok',
-      molyCodex: 'Commande moly dans Codex'
+      peerRefused: 'blocage des messages d’autres sessions',
+      listAgentsDenied: 'masquage des autres sessions',
+      configOptions: 'options de modèle et d’effort',
+      identityEnv: 'identité de l’espace dans les sessions',
+      limitEvent: 'événements de limite en direct',
+      sessionRemoval: 'suppression d’une session',
+      signInPrompt: 'page de connexion',
+      moly: 'commande moly'
     },
     notInstalled: '{bin} non installé',
+    noLogin: 'Non vérifié : aucun compte {agent} connecté',
+    loginsHeldBack:
+      'Non vérifié : tous les comptes {agent} connectés sont gelés ou ont atteint leur limite',
     timeout: 'La vérification n’a pas terminé en {minutes} min',
     peerRefused: 'Le ping a atteint la session de contrôle et non la session Moly',
     peerNoDelivery:
@@ -955,6 +987,8 @@ export const errorsAndIntegrations: Pick<Translation<'fr'>, KeysOf<'errors-and-i
     cliRunFailed: 'Impossible de lancer {bin}',
     cliTimedOut: '{bin} n’a pas répondu à temps',
     signInAddress: 'Adresse de connexion inattendue ({bin}) : {host}',
+    ghLoginUnusable:
+      'Moly ne peut pas utiliser la connexion {login} de gh sur cet ordinateur. Ajoutez le compte via le navigateur.',
     signInUnreadable: 'Moly n’a pas pu lire la connexion renvoyée par {bin}. Réessayez.',
     signInLaunch: 'Impossible de lancer {bin}',
     signInInput: 'Impossible de transmettre le code à {bin}',

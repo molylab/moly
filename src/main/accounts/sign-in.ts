@@ -38,7 +38,12 @@ export interface SignInEnd {
 export type SignInVerdict =
   { status: 'cancelled' } | { status: 'failed'; message: string } | { status: 'probe' }
 
-export function signInCommand(kind: AccountKind, dir: string, platform: Platform): SignInCommand {
+export function signInCommand(
+  kind: AccountKind,
+  dir: string,
+  platform: Platform,
+  withGhToken = false
+): SignInCommand {
   switch (kind) {
     case 'github':
       return {
@@ -47,18 +52,16 @@ export function signInCommand(kind: AccountKind, dir: string, platform: Platform
           'login',
           '--hostname',
           'github.com',
-          '--web',
           '--git-protocol',
           'https',
-          '--scopes',
-          'workflow'
+          ...(withGhToken ? ['--with-token'] : ['--web', '--scopes', 'workflow'])
         ],
         env: {
           GH_CONFIG_DIR: dir,
           GIT_CONFIG_GLOBAL: join(dir, 'login.gitconfig'),
           GH_PROMPT_DISABLED: '1'
         },
-        stdin: 'ignore',
+        stdin: withGhToken ? 'pipe' : 'ignore',
         pageStream: 'stderr'
       }
     case 'claude':
@@ -90,11 +93,11 @@ export function cliName(kind: AccountKind): 'gh' | Vendor {
   return kind === 'github' ? 'gh' : kind
 }
 
-const HOSTS = {
-  github: 'github.com',
-  claude: 'claude.com',
-  codex: 'auth.openai.com',
-  grok: 'auth.x.ai'
+const HOSTS: Record<AccountKind, readonly string[]> = {
+  github: ['github.com'],
+  claude: ['claude.com', 'claude.ai'],
+  codex: ['auth.openai.com'],
+  grok: ['auth.x.ai']
 }
 
 export function readSignInPage(kind: AccountKind, output: string): SignInPage | null {
@@ -102,19 +105,20 @@ export function readSignInPage(kind: AccountKind, output: string): SignInPage | 
   const lines = clean.slice(0, clean.lastIndexOf('\n') + 1)
   const pattern = {
     github: /Open this URL to continue in your web browser: (\S+)/,
-    claude: /If the browser didn't open, visit: (\S+)/,
+    claude: /If the browser didn't open, visit:\s+(\S+)/,
     codex: /navigate to this URL to authenticate:\s+(\S+)/,
     grok: /(https?:\/\/\S+\/oauth2\/authorize\S*)/
   }[kind]
   const candidate = pattern.exec(lines)?.[1]
+  // gh that copies the code itself prints "One-time code (ABCD-1234) copied to clipboard".
   const code =
-    kind === 'github' ? /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(lines)?.[1] : null
+    kind === 'github' ? /one-time code:? \(?([A-Z0-9]{4}-[A-Z0-9]{4})/i.exec(lines)?.[1] : null
   if (!candidate || (kind === 'github' && !code)) return null
   const url = URL.parse(candidate)
   if (
     !url ||
     url.protocol !== 'https:' ||
-    url.host !== HOSTS[kind] ||
+    !HOSTS[kind].includes(url.host) ||
     url.username ||
     url.password
   ) {

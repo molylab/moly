@@ -277,10 +277,11 @@ describe('worktree terminology', () => {
       'chat.tasksStopped.many': 'You stopped {count} background tasks',
       'chat.tasksStoppedByRestart.one': 'Moly restarted and stopped 1 background task',
       'chat.tasksStoppedByRestart.many': 'Moly restarted and stopped {count} background tasks',
-      'chat.tasksStoppedByAccountSwitch.one':
-        'Moly stopped 1 background task to switch accounts',
+      'chat.tasksStoppedByAccountSwitch.one': 'Moly stopped 1 background task to switch accounts',
       'chat.tasksStoppedByAccountSwitch.many':
         'Moly stopped {count} background tasks to switch accounts',
+      'chat.tasksStoppedByUpdate.one': 'Moly stopped 1 background task for an update',
+      'chat.tasksStoppedByUpdate.many': 'Moly stopped {count} background tasks for an update',
       'errors.stopTaskFailed': 'Could not stop this task. Try again.',
       'errors.askTaskEnded': 'This task has already ended.',
       'errors.taskOutputUnreadable': 'Could not read this task’s output.',

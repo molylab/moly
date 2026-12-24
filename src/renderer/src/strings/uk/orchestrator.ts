@@ -44,7 +44,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       always: 'Зливати завжди',
       notNow: 'Не зараз',
       merged: 'Злито в локальну папку.',
-      hide: 'Приховати',
+      hide: 'Сховати',
       inFolder: 'Ця робота вже є в локальній папці.',
       undo: 'Скасувати',
       openFolder: 'Відкрити папку',
@@ -370,9 +370,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       readyAfter: 'Готово · чекає на злиття: {titles}',
       mergesOnItsOwn: 'Готово · зіллється само',
       testedTogether: {
-        one: 'Готово · у черзі на злиття · перевіряється разом ще з {count} задачею',
-        few: 'Готово · у черзі на злиття · перевіряється разом ще з {count} задачами',
-        many: 'Готово · у черзі на злиття · перевіряється разом ще з {count} задачами'
+        one: 'Готово · у черзі на злиття · перевіряється ще з {count} завданням',
+        few: 'Готово · у черзі на злиття · перевіряється ще з {count} завданнями',
+        many: 'Готово · у черзі на злиття · перевіряється ще з {count} завданнями'
       },
       doneAt: '{at} · зникне {leaves}',
       answer: 'Відповісти',
@@ -415,9 +415,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
         many: 'Видалити ці {count}'
       },
       keepThem: {
-        one: 'Залишити їх',
-        few: 'Залишити їх',
-        many: 'Залишити їх'
+        one: 'Залишити',
+        few: 'Залишити',
+        many: 'Залишити'
       },
       moly: 'Moly відклала це: {reason}',
       retry: 'Спробувати ще раз',
@@ -491,9 +491,9 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
       waitsFor: 'Чекає на',
       inMergeQueue: 'У черзі на злиття (№{place})',
       testedTogether: {
-        one: 'У черзі на злиття · перевіряється разом ще з {count} задачею',
-        few: 'У черзі на злиття · перевіряється разом ще з {count} задачами',
-        many: 'У черзі на злиття · перевіряється разом ще з {count} задачами'
+        one: 'У черзі на злиття · перевіряється ще з {count} завданням',
+        few: 'У черзі на злиття · перевіряється ще з {count} завданнями',
+        many: 'У черзі на злиття · перевіряється ще з {count} завданнями'
       },
       waits: {
         nothing: 'Нічого',
@@ -1004,6 +1004,7 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
           'restore-app': 'Повернення попередньої версії',
           clean: 'Прибирання залишків оновлення'
         },
+        noReason: 'Причину не збережено.',
         stepFailed: '{step}: помилка — {reason}',
         noWindow: 'Нова версія не відкрила вікно за {seconds} с.',
         quit: 'Нова версія закрилася, не відкривши вікно ({detail}).',
@@ -1251,16 +1252,16 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
     },
     autoMergeWaits: '{title} чекає на автоматичне злиття: {reason}',
     mergeBatchAlone:
-      'Moly не вдалося перевірити й злити {titles} разом, тож наступна задача зіллється сама: {reason}',
+      'Moly не змогла перевірити й злити {titles} разом, тому спробує злити наступне завдання окремо: {reason}',
     acceptAskedRefused:
-      'Ви просили прийняти {title} після того, як агенти закінчать, але задачу не прийнято: {reason}',
+      'Ви просили прийняти «{title}» після завершення роботи агентів, але завдання не прийнято: {reason}',
     acceptAskedBackToChecks:
-      'вона повернулася на перевірку. Прийміть її знову, коли вона буде готова',
+      'завдання повернулося на перевірку. Прийміть його знову, коли воно буде готове',
     manualPolicy: 'політика злиття цього проєкту — лише вручну, тож воно чекає на ваше «Прийняти»',
     mergeFailure: {
-      conflict: 'Злиття в {target} натрапило на конфлікт',
-      tests: 'Після взяття {target} впали його тести',
-      outOfTries: 'Не злилося за {count} спроби. Остання: {lastFailure}'
+      conflict: 'Під час злиття в {target} виник конфлікт',
+      tests: 'Після додавання змін із {target} тести не пройшли',
+      outOfTries: 'Злиття не вдалося. Кількість спроб: {count}. Остання помилка: {lastFailure}'
     },
     undo: {
       action: 'Скасувати це злиття',
@@ -1310,7 +1311,8 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
         '{title} спершу потребує {dependency}, а {dependency} ще не готове. Нічого не змінено.',
       mergeFailed: 'Не вдалося злити {branch} у {target}: {reason}. Нічого не змінено.'
     },
-    batchFailed: 'Задачі {branches} не вдалося перенести на {target}: {reason}. Нічого не змінено.',
+    batchFailed:
+      'Не вдалося перенести завдання {branches} на {target}: {reason}. Нічого не змінено.',
     asideNotAdded:
       'Злиття {branch} виконано, але git не зміг знову взяти файли, що були поза git: {reason}. Якщо папка проєкту показує їх як змінені, додайте їх через git add.',
     asideNotPutBack:
@@ -1486,13 +1488,13 @@ export const orchestrator: Pick<Translation<'uk'>, KeysOf<'orchestrator'>> = {
     selfUpdate: {
       title: 'Оновлення',
       ready: {
-        one: 'Оновлення готове · {count} завдання',
-        few: 'Оновлення готове · {count} завдання',
-        many: 'Оновлення готове · {count} завдань'
+        one: 'Версія Moly {version} готова · {count} завдання',
+        few: 'Версія Moly {version} готова · {count} завдання',
+        many: 'Версія Moly {version} готова · {count} завдань'
       },
       update: 'Оновлювати Moly з її власного проєкту',
       updateLine: {
-        on: 'Moly сама встановлює роботу, яку тут зливає, і перезапускається.',
+        on: 'Moly готує оновлення з роботи, яку тут зливає, і пропонує перезапуск у нього. Якщо не вибрати «Пізніше», вона перезапуститься сама після 15 хвилин тиші.',
         off: 'Moly лишається такою, як встановлено; ви оновлюєте її самі.'
       },
       manualOnWindows:
