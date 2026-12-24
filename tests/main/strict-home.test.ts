@@ -164,6 +164,19 @@ describe.runIf(onMac)('ensureStrictHome', () => {
     expect(readFileSync(join(home, '.nvm', 'bin', 'tool'), 'utf8')).toBe('tool')
   })
 
+  it.each([
+    { name: 'a link to itself', links: { loop: 'loop' } },
+    { name: 'two links to each other', links: { one: 'two', two: 'one' } }
+  ])('links a tool folder that holds $name', async ({ links }) => {
+    put('.nvm/bin/tool', 'tool', 0o755)
+    for (const [name, target] of Object.entries(links)) {
+      symlinkSync(target, join(real, '.nvm', name))
+    }
+    const result = await ensure(['.nvm'])
+    expect(result.linked).toEqual(['.nvm'])
+    expect(readlinkSync(join(home, '.nvm'))).toBe(join(real, '.nvm'))
+  })
+
   it('fails with a clear message when a tool folder cannot be read', async () => {
     put('.nvm/locked/file')
     chmodSync(join(real, '.nvm', 'locked'), 0o000)
