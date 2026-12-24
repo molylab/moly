@@ -104,6 +104,35 @@ describe('commands that reach outside this worktree', () => {
   })
 })
 
+describe('commands continued on the next line with a backslash', () => {
+  it.each([
+    ['cat \\\n~/.ssh/id_rsa', 'cat ~/.ssh/id_rsa'],
+    ['cat ~/.s\\\nsh/id_rsa', 'cat ~/.ssh/id_rsa'],
+    ['cat "\\\n/etc/hosts"', 'cat "/etc/hosts"'],
+    ['echo x > \\\n/tmp/out.txt', 'echo x > /tmp/out.txt'],
+    ['cd src && \\\n  rm -rf dist', 'cd src && rm -rf dist'],
+    ['git \\\n  push origin main', 'git push origin main'],
+    ['npm \\\n  test', 'npm test']
+  ])('%j is judged as %j', (continued, oneLine) => {
+    expect(level(oneLine)).not.toBe('unknown')
+    expect(commandRisk(continued, WORKTREE)).toEqual(commandRisk(oneLine, WORKTREE))
+  })
+
+  it.each(['echo $\\\n(rm -rf dist)', 'echo "$\\\n(rm -rf dist)"', 'cat <\\\n(rm -rf dist)'])(
+    '%j still hides what runs',
+    (command) => {
+      expect(level(command)).toBe('unknown')
+    }
+  )
+
+  it.each(['ls # list \\\nrm -rf dist', 'echo \\\\\nrm -rf dist'])(
+    '%j ends its first command at the newline',
+    (command) => {
+      expect(commandRisk(command, WORKTREE)).toEqual({ level: 'outside', reasons: ['deletes'] })
+    }
+  )
+})
+
 describe('commands Moly cannot read', () => {
   it.each([
     'python script.py',

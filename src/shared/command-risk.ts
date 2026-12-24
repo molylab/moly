@@ -39,6 +39,9 @@ const PACKAGE_NETWORK = setOf(
 )
 const GH_PUBLISH_ACTIONS = setOf('create merge edit close comment delete review upload reopen')
 
+// The shell drops a backslash-newline before it reads operators, so one can split `$(`, `<(` or `<<`.
+const SPLIT_OPENER = /[$<](?:\\\n)+[(<]/
+
 interface SimpleCommand {
   words: string[]
   writes: string[]
@@ -52,6 +55,7 @@ const outside = (...reasons: OutsideReason[]): Risk => ({ level: 'outside', reas
 // Splits a shell line into simple commands. Anything that hides what runs (command substitution,
 // process substitution, here-documents, unbalanced quotes) makes the whole line unreadable: null.
 export function parseCommandLine(line: string): SimpleCommand[] | null {
+  if (SPLIT_OPENER.test(line)) return null
   const commands: SimpleCommand[] = []
   let words: string[] = []
   let writes: string[] = []
@@ -95,11 +99,11 @@ export function parseCommandLine(line: string): SimpleCommand[] | null {
       if (end >= line.length) return null
       const inner = line.slice(i + 1, end)
       if (inner.includes('$(') || inner.includes('`')) return null
-      word += inner.replace(/\\(.)/g, '$1')
+      word += inner.replace(/\\(?:\n|(.))/g, '$1')
       quoted = true
       i = end
     } else if (char === '\\') {
-      word += next ?? ''
+      if (next !== '\n') word += next ?? ''
       i++
     } else if (char === '>' || (char === '&' && next === '>')) {
       if (/^\d+$/.test(word) && !quoted) word = ''
