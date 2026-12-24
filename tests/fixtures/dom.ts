@@ -146,7 +146,7 @@ export async function click(element: HTMLElement): Promise<void> {
 }
 
 export async function change(
-  element: HTMLInputElement | HTMLSelectElement,
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
   value: string
 ): Promise<void> {
   await act(async () => {
@@ -154,7 +154,7 @@ export async function change(
     if (!setter) throw new Error('Missing native value setter')
     setter.call(element, value)
     element.dispatchEvent(
-      new Event(element instanceof HTMLInputElement ? 'input' : 'change', { bubbles: true })
+      new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })
     )
   })
 }
@@ -179,11 +179,14 @@ export function mockMoly(api: object): void {
       getAbout: async () => null,
       checkAccounts: async () => {},
       rememberSelection: async () => {},
-      installedVersion: async () => false,
+      installedVersion: async () => null,
       sleepSwitchAllowed: async () => false,
-      readyUpdateTasks: async () => null,
+      readyUpdate: async () => null,
+      releaseUpdate: async () => null,
       onEvent: () => () => {},
       readSkillRequests: async () => [],
+      readLimitHistory: async () => ({}),
+      readSecretRequests: async () => [],
       readWorkDestination: async () => ({ kind: 'this-mac', folder: '~/project' }),
       readTaskTestCommands: async () => [],
       gitCommitAuthor: async () => ({ name: null, email: null }),

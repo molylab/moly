@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { connect, disconnect } from './outside-apps/connections'
 import { connectionSnippet } from './outside-apps/snippet'
+import type { ReleaseUpdates } from './self-update/release-updates'
 import { paths } from './paths'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { openFolderLogged } from './open-log'
 import { systemLocale } from './system-locale'
 import { realpath, stat } from 'node:fs/promises'
 import { statSync, type Stats } from 'node:fs'
@@ -36,24 +38,45 @@ import { deleteTarget, deletionPreview } from './deletion'
 import { linearSetup } from './linear/setup'
 import { jiraSetup, setJiraFilter } from './jira/setup'
 import type { LinearAccounts } from './linear/accounts'
+import type { ProjectSecrets } from './secrets/project-secrets'
+import type { SecretRequests } from './secrets/secret-requests'
 import type { JiraAccounts } from './jira/accounts'
 import { listTickets, createTaskFromTicket } from './tickets/tickets'
 import { setOverrides } from '../shared/overrides'
-import type { AppState, InstalledPlugin, MolyApi, MolyMethod, PluginOverlay } from '../shared/types'
+import type {
+  AppState,
+  CliUpdateStatus,
+  ReadyUpdate,
+  InstalledPlugin,
+  McpImportSkip,
+  MolyApi,
+  MolyMethod,
+  PluginOverlay
+} from '../shared/types'
 import { startOptions } from './start-options'
 import { t } from '../renderer/src/strings/t'
 import { askAccessAgain, openAccessSettings } from './folder-access/access-actions'
 import { responsibleBundleId } from './folder-access/refusal-watch'
 import type { AccountService } from './accounts/account-service'
+import type { GithubStar } from './github-star'
 import type { SessionManager } from './agents/session-manager'
 import type { Scheduler } from './schedules/scheduler'
 import { cleanAmbientEnv } from './env-hygiene'
-import { addProject, createSpace, existingProject, renameSpace, moveProject } from './spaces'
+import {
+  addProject,
+  createSpace,
+  existingProject,
+  renameProject,
+  renameSpace,
+  moveProject
+} from './spaces'
 import type { SleepSwitch } from './lid/sleep-switch'
 import { assignMcpServer, validateIdentity, saveMcpServer, removeMcpServer } from './space-settings'
 import { probeSpaceStrictHome, setConfigMode, setStrictMode } from './space-isolation'
 import { readSecret } from './secrets/owned'
 import type { McpChanges } from './mcp-changes'
+import { importMcpServers } from './mcp-import/apply'
+import { scanMcpImports } from './mcp-import/scan'
 import { ownedMcpSecretRef, HEADER_SECRET_ACCOUNT, envSecretAccount } from './identity'
 import { listInstalledPlugins, validateOverlay, withPlugin } from './plugins'
 import { pluginsOfSpace } from './space-plugins'
@@ -66,6 +89,8 @@ import { assertAppSender } from './ipc-sender'
 import { parsePayload } from './ipc-payload'
 import type { CliCheckService } from './selfcheck/service'
 import type { CliInstallService } from './agents/cli-install'
+import type { CliUpdater } from './agents/cli-updater'
+import type { LimitHistoryStore } from './limits/limit-history-store'
 import type { LimitPause } from './limits/limit-pause'
 import type { LimitService } from './limits/limit-service'
 import type { StorageMeter } from './storage/storage-meter'
@@ -77,13 +102,15 @@ import type { PreviewManager } from './preview/preview-manager'
 import type { ColorSchemeOverride } from './preview/color-scheme'
 import type { PinBoard } from './frontend/pins'
 import type { FrontendBatches } from './frontend/batch'
-import type { FrontendTurns } from './frontend/frontend-turns'
+import type { AgentTurns } from './checkpoints/agent-turns'
 import type { ConsoleErrors } from './frontend/console-errors'
 import type { DirectEdits } from './frontend/edit-session'
 import type { ThemeService } from './theme'
 import { readWorkDestination } from './orchestrator/destination'
 import {
   askSessionToFix,
+  askToCommit,
+  stopLocalMergeFix,
   giveLocalMergeToOrchestrator,
   handToOrchestrator,
   hideLocalMerge,
@@ -170,26 +197,32 @@ export interface IpcDeps {
   softRestart: () => Promise<void>
   quitApp: () => void
   goBack: (() => Promise<void>) | null
+  release: boolean
   // Puts Windows' lid action or Mac sleep back now; a no-op while Moly holds neither.
   putLidBack: () => void
   sleepSwitch: SleepSwitch
-  installedVersion: () => boolean
-  readyUpdateTasks: () => number | null
+  installedVersion: () => string | null
+  readyUpdate: () => ReadyUpdate | null
+  releaseUpdates: ReleaseUpdates | null
+  retryMolyUpdate: () => Promise<void>
   setUnsentDraft: (present: boolean) => void
   skillAgents: Pick<SkillAgentTools, 'pending' | 'resolve'>
   skills: ReturnType<typeof placementService>
   linearAccounts: LinearAccounts
+  projectSecrets: ProjectSecrets
+  secretRequests: Pick<SecretRequests, 'pending' | 'resolve'>
   jiraAccounts: JiraAccounts
   previews: PreviewManager
   colorScheme: ColorSchemeOverride
   pins: PinBoard
   batches: FrontendBatches
-  frontendTurns: FrontendTurns
+  agentTurns: AgentTurns
   consoleErrors: ConsoleErrors
   edits: DirectEdits
   switchController: SwitchController
   limitPause: LimitPause
   limits: LimitService
+  limitHistory: Pick<LimitHistoryStore, 'read'>
   storage: Pick<StorageMeter, 'open' | 'show'>
   cleaner: Pick<StorageCleaner, 'refresh' | 'free'>
   store: StateStore
@@ -198,8 +231,10 @@ export interface IpcDeps {
   manager: SessionManager
   scheduler: Pick<Scheduler, 'save' | 'remove' | 'resume' | 'runNow'>
   accounts: AccountService
+  githubStar: GithubStar
   cliCheck: CliCheckService
   cliInstall: CliInstallService
+  cliUpdater: CliUpdater | null
   // Git outside any project, such as finding the repo of a folder being added.
   shellEnv: () => Promise<NodeJS.ProcessEnv>
   gitEnv: (projectId: string) => Promise<NodeJS.ProcessEnv>
@@ -208,6 +243,7 @@ export interface IpcDeps {
   trashPackItem: (path: string) => Promise<string>
   diagnostics: { save: () => Promise<string>; show: (path: string) => void }
   window: BrowserWindow
+  nodeRunner: string
 }
 
 export function registerIpc(deps: IpcDeps): void {
@@ -232,26 +268,32 @@ function molyHandlers({
   softRestart,
   quitApp,
   goBack,
+  release,
   putLidBack,
   sleepSwitch,
   diagnostics,
   installedVersion,
-  readyUpdateTasks,
+  readyUpdate,
+  releaseUpdates,
+  retryMolyUpdate,
   setUnsentDraft,
   skillAgents,
   skills,
   linearAccounts,
+  projectSecrets,
+  secretRequests,
   jiraAccounts,
   previews,
   colorScheme,
   pins,
   batches,
-  frontendTurns,
+  agentTurns,
   consoleErrors,
   edits,
   switchController,
   limitPause,
   limits,
+  limitHistory,
   storage,
   cleaner,
   store,
@@ -259,14 +301,17 @@ function molyHandlers({
   manager,
   scheduler,
   accounts,
+  githubStar,
   cliCheck,
   cliInstall,
+  cliUpdater,
   shellEnv,
   gitEnv,
   localMerge,
   theme,
   trashPackItem,
-  window
+  window,
+  nodeRunner
 }: IpcDeps): Handlers {
   let outsideAppsWork: Promise<unknown> = Promise.resolve()
   function changeOutsideApps<T>(change: () => Promise<T>): Promise<T> {
@@ -334,6 +379,12 @@ function molyHandlers({
     }
     if (failures.length > 0) throw new Error(failures.join('\n'))
   }
+  // No updater runs under a test's fake agent: what is saved is all there is.
+  const savedUpdates = (): CliUpdateStatus => ({
+    updates: store.get().cliUpdates,
+    running: [],
+    updating: []
+  })
   const tidyKept = tidyKeptStore({ file: paths.tidyKeptFile, now: Date.now })
   return {
     ...skills.api,
@@ -412,7 +463,7 @@ function molyHandlers({
               taskId,
               'task'
             ).worktreePath
-      await openInEditor(await projectSkillFile(root, name))
+      await openInEditor(await projectSkillFile(root, name), 'file')
     },
     setPreviewDevice: (sessionId, device) => previews.setDevice(sessionId, device),
     setPreviewColorScheme: (sessionId, scheme) => colorScheme.set(sessionId, scheme),
@@ -427,8 +478,14 @@ function molyHandlers({
     fixRemarkAnyway: (sessionId, itemId, findingId) =>
       workPanel.fixAnyway(sessionId, itemId, findingId),
     dismissWorkLook: (sessionId, itemId) => workPanel.dismiss(sessionId, itemId),
+    runWorkStepAgain: (sessionId, itemId, step) => workPanel.runStepAgain(sessionId, itemId, step),
+    skipWorkStep: (sessionId, itemId, step) => workPanel.skipStep(sessionId, itemId, step),
+    unskipWorkStep: (sessionId, itemId, step) => workPanel.unskipStep(sessionId, itemId, step),
+    closeWorkItem: (sessionId, itemId) => workPanel.closeItem(sessionId, itemId),
+    reopenWorkItem: (sessionId, itemId) => workPanel.reopenItem(sessionId, itemId),
     editSkillFlow: (sessionId, skills) => workPanel.editFlow(sessionId, skills),
     turnOffSkillFlow: (sessionId) => workPanel.turnOff(sessionId),
+    restoreWorkTools: (sessionId) => workPanel.restore(sessionId),
     checkUncheckedChanges: (sessionId) => workPanel.checkUnchecked(sessionId),
     navigatePreview: (sessionId, input) => previews.navigate(sessionId, input),
     previewHistory: (sessionId, action) => previews.history(sessionId, action),
@@ -445,6 +502,11 @@ function molyHandlers({
           statKey
         )
       }),
+    saveProjectSecret: (projectId, name, value) => projectSecrets.save(projectId, name, value),
+    removeProjectSecret: (projectId, name) => projectSecrets.remove(projectId, name),
+    projectSecretStatus: (projectId) => projectSecrets.status(projectId),
+    readSecretRequests: () => secretRequests.pending(),
+    resolveSecretRequest: (id, values) => secretRequests.resolve(id, values),
     updateProjectOverrides: (projectId, overrides) =>
       updateIdentity((draft) => {
         const project = byId(draft.projects, projectId, 'project')
@@ -481,6 +543,14 @@ function molyHandlers({
     removeMcpServer: (serverId) => mcp.change((draft) => removeMcpServer(draft, serverId)),
     assignMcpServer: (scope, serverId, on) =>
       mcp.change((draft) => assignMcpServer(draft, scope, serverId, on)),
+    scanMcpImports: () => scanMcpImports(store.get()),
+    importMcpServers: async (spaceId, keys) => {
+      let skipped: McpImportSkip[] = []
+      const state = await mcp.change(async (draft, write) => {
+        skipped = await importMcpServers(draft, keys, spaceId, write)
+      })
+      return { state, skipped }
+    },
     mcpSecretStatus: async (serverId) => {
       const server = store.get().mcpServers.find(({ id }) => id === serverId)
       if (!server) throw new Error(t('errors.mcp.serverUnknown', { id: serverId }))
@@ -535,7 +605,20 @@ function molyHandlers({
       await goBack()
     },
     installedVersion,
-    readyUpdateTasks,
+    readyUpdate,
+    releaseUpdate: async () => releaseUpdates?.current ?? null,
+    checkReleaseUpdate: async () => releaseUpdates?.check('author'),
+    retryMolyUpdate,
+    postponeMolyUpdate: async (offer) => {
+      store.update((state) => {
+        state.molyUpdateLater = offer
+      })
+    },
+    closeMolyUpdatedCard: async () => {
+      store.update((state) => {
+        if (state.ranRelease) state.ranRelease.updatedFrom = null
+      })
+    },
     setUnsentDraft: async (present) => setUnsentDraft(present),
     setOutsideAppsEnabled: (enabled) =>
       changeOutsideApps(async () => {
@@ -572,7 +655,7 @@ function molyHandlers({
         try {
           const snippet = connectionSnippet(
             kind,
-            process.execPath,
+            nodeRunner,
             join(__dirname, 'outside-apps-bridge.js'),
             paths.userData(),
             result.token
@@ -622,6 +705,7 @@ function molyHandlers({
       await limits.refresh(id, { manual: true })
       return limits.failure(id)
     },
+    readLimitHistory: async (id) => limitHistory.read(id),
     hideWindow: () => {
       for (const window of BrowserWindow.getAllWindows()) window.hide()
     },
@@ -637,6 +721,7 @@ function molyHandlers({
     getAbout: () => ({
       version: app.getVersion(),
       canGoBack: goBack !== null,
+      release,
       builtAt: __BUILT_AT__,
       changelog: __CHANGELOG__
     }),
@@ -650,6 +735,8 @@ function molyHandlers({
     renameSession: (sessionId, name) => manager.renameSession(sessionId, name),
     reorderSidebar: (kind, id, targetId, position) =>
       store.update((draft) => reorderSidebar(draft, kind, id, targetId, position)),
+    renameProject: (projectId, name) =>
+      store.update((draft) => renameProject(draft, projectId, name)),
     moveProject: (projectId, spaceId) =>
       store.update((draft) => moveProject(draft, projectId, spaceId)),
     projectLocation: async () => {
@@ -714,7 +801,12 @@ function molyHandlers({
         input,
         startOptions(store.get(), limits, input)
       ),
-    openExternal: openBrowserLink,
+    openExternal: (url) =>
+      openBrowserLink(
+        url,
+        'chat-link',
+        store.get().projects.map((project) => project.repoPath)
+      ),
     openStorage: async () => {
       storage.open()
       void cleaner.refresh()
@@ -814,6 +906,8 @@ function molyHandlers({
     giveLocalMergeToOrchestrator: (sessionId, way) =>
       giveLocalMergeToOrchestrator(localMerge, sessionId, way),
     askSessionToFix: (sessionId) => askSessionToFix(localMerge, sessionId),
+    askToCommit: (sessionId) => askToCommit(localMerge, sessionId),
+    stopLocalMergeFix: (taskId) => stopLocalMergeFix(localMerge, taskId),
     saveLocalMergePatch: (taskId) =>
       saveLocalMergePatch(localMerge, taskId, async (name) => {
         const picked = await dialog.showSaveDialog(window, {
@@ -824,10 +918,14 @@ function molyHandlers({
         return picked.canceled || !picked.filePath ? null : picked.filePath
       }),
     openProjectFolder: (projectId) =>
-      openProjectFolder({ store, openPath: (path) => shell.openPath(path) }, projectId),
+      openProjectFolder(
+        { store, openPath: (path) => openFolderLogged('project-folder', path) },
+        projectId
+      ),
     deletionPreview: (target) =>
       deletionPreview({ store, sessions: manager, gitEnv, platform }, target),
-    deleteTarget: (target) => deleteTarget({ store, sessions: manager, gitEnv, platform }, target),
+    deleteTarget: (target) =>
+      deleteTarget({ store, sessions: manager, gitEnv, platform, secrets: projectSecrets }, target),
     createSession: ({ taskId, agent, accountId }) => {
       const task = byId(store.get().tasks, taskId, 'task')
       return manager.createSession(
@@ -838,6 +936,7 @@ function molyHandlers({
     },
     archiveSession: (sessionId) => manager.archiveSession(sessionId),
     restoreSession: (sessionId) => manager.restoreSession(sessionId),
+    forkSession: (sessionId, turnId) => manager.forkSession(sessionId, turnId),
     clearPreviousSessions: (taskId) => manager.clearPreviousSessions(taskId),
     saveSchedule: (input) => scheduler.save(input),
     removeSchedule: (taskId) => scheduler.remove(taskId),
@@ -873,6 +972,7 @@ function molyHandlers({
     dismissQuickReplies: (sessionId, id) => manager.dismissQuickReplies(sessionId, id),
     sendQuickReply: (sessionId, id, choice) => manager.sendQuickReply(sessionId, id, choice),
     sendPrompt: (sessionId, text, images) => manager.sendPrompt(sessionId, text, images),
+    retryFailedTurn: (sessionId, failedTurnId) => manager.retryFailedTurn(sessionId, failedTurnId),
     controlGoal: (sessionId, action) => manager.controlGoal(sessionId, action),
     cancel: (sessionId) => manager.cancel(sessionId),
     setPromptEditing: (sessionId, id, editing) => manager.setPromptEditing(sessionId, id, editing),
@@ -886,6 +986,8 @@ function molyHandlers({
     askTask: (sessionId, taskId) => manager.askTask(sessionId, taskId),
     taskOutput: (sessionId, taskId) => manager.taskOutput(sessionId, taskId),
     respondPermission: (requestId, optionId) => manager.respondPermission(requestId, optionId),
+    denyWithReason: (sessionId, requestId, text, images) =>
+      manager.denyWithReason(sessionId, requestId, text, images),
     compact: (sessionId, options) => manager.compact(sessionId, options),
     readHandover: (file) => manager.readHandover(file),
     writeHandover: (file, text) => manager.writeHandover(file, text),
@@ -894,6 +996,10 @@ function molyHandlers({
     getOptions: (sessionId) => manager.getOptions(sessionId),
     getCliCheck: () => cliCheck.get(),
     runSelfCheck: () => cliCheck.run(),
+    getCliUpdates: async () => cliUpdater?.status() ?? savedUpdates(),
+    checkCliUpdates: async () => cliUpdater?.checkNow() ?? savedUpdates(),
+    updateCli: async (agent) => cliUpdater?.updateNow(agent) ?? savedUpdates(),
+    postponeCliUpdate: async (agent) => cliUpdater?.postpone(agent),
     installCli: (agent) => cliInstall.install(agent),
     rememberSelection: (selection) => store.rememberSelection(selection),
     forgetOpenedChat: (sessionId) => store.forgetOpenedChat(sessionId),
@@ -935,6 +1041,9 @@ function molyHandlers({
       }
     },
     checkAccounts: () => accounts.checkHealth(),
+    offerStar: () => githubStar.offer(),
+    starShown: async (scene) => githubStar.shown(scene),
+    giveStar: (accountId) => githubStar.give(accountId),
     getPins: (sessionId) => pins.state(sessionId),
     setFrontendOpen: (sessionId, open) => pins.setOpen(sessionId, open),
     setPickerMode: (sessionId, mode) => pins.setMode(sessionId, mode),
@@ -956,7 +1065,10 @@ function molyHandlers({
         await edits.onPinsChanged(sessionId)
       }
     },
-    revertFrontendTurn: (taskId, turnId) => frontendTurns.revert(taskId, turnId),
+    revertAgentTurn: (taskId, turnId) => agentTurns.revert(taskId, turnId),
+    previewRestore: (taskId, turnId, point) => agentTurns.previewRestore(taskId, turnId, point),
+    restoreFiles: (taskId, turnId, point) => agentTurns.restoreFiles(taskId, turnId, point),
+    undoRestore: (taskId, restoreId) => agentTurns.undoRestore(taskId, restoreId),
     inspectPin: (sessionId, pinId) => edits.inspect(sessionId, pinId),
     previewEdit: (sessionId, pinId, edit) => edits.preview(sessionId, pinId, edit),
     cancelEdit: (sessionId) => edits.cancel(sessionId),

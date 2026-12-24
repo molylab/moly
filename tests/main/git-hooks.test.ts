@@ -117,7 +117,7 @@ it('installs every hook as an executable copy of molylab-hook, replacing missing
   await install()
   await unlink(join(hooks, 'pre-push'))
   await writeFile(join(hooks, 'pre-push'), 'stale')
-  await writeFile(join(shims, 'guard.sh'), 'left by an older Moly Lab')
+  await writeFile(join(shims, 'guard.sh'), 'left by an older Moly')
   await install()
   const hook = await readFile(join(hooks, 'molylab-hook'), 'utf8')
   for (const name of CLIENT_HOOKS) {
@@ -233,6 +233,7 @@ it('a Codex adapter shell receives the hooks and gh shim', async () => {
     repoPath: repo,
     name: 'repo',
     slug: 'repo',
+    secrets: [],
     overrides: {}
   })
   state.tasks.push(taskOf('t1', { worktreePath: repo }))
@@ -253,7 +254,9 @@ it('a Codex adapter shell receives the hooks and gh shim', async () => {
     molylab: null,
     preview: null,
     secrets: {},
-    configuredMcp: { file: '', names: [] },
+    projectSecrets: {},
+    accountConfig: { file: '', names: [] },
+    claudePrecompute: false,
     historyShared: null,
     strict: null,
     platform: hostPlatform,
@@ -269,6 +272,7 @@ it('a Codex adapter shell receives the hooks and gh shim', async () => {
         kind: 'codex',
         cwd: repo,
         pathValue: launch.env.PATH ?? '',
+        nodeRunner: process.execPath,
         baseEnv: launch.env,
         onPermission: async () => {
           throw new Error('Unexpected permission')
@@ -752,7 +756,7 @@ it('on Windows writes the sh and .cmd twins, the wrapper and the no-op helpers; 
   expect(await readdir(paths.shimsDir)).toEqual([...shimFileNames('windows')].sort())
   expect(await readdir(guards)).toEqual(['codex.cmd', 'codex.rules', 'no-browser.cmd', 'no-prompt'])
   const unavailable =
-    'Moly Lab could not check this command, so it did not run. Restart Moly Lab and try again.'
+    'Moly could not check this command, so it did not run. Restart Moly and try again.'
   const { runner, script } = paths.policy
   const read = (file: string): Promise<string> => readFile(file, 'utf8')
   expect(await read(join(paths.shimsDir, 'gh'))).toBe(

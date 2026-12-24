@@ -95,6 +95,7 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     rowMenu: 'Acciones de {account}',
     moveSessions: 'Mover sesiones',
     noSessionsToMove: 'No hay sesiones en curso para mover',
+    openClaudeUsage: 'Abrir el uso de Claude',
     grokSpend: '{cost} esta semana',
     shortWindow: {
       fiveHour: '5 horas',
@@ -125,6 +126,7 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
       weekly: 'límite semanal',
       usage: 'límite de uso'
     },
+    modelWeeklyLimit: 'límite semanal de {model}',
     continue: 'Seguir ahora',
     handoff: 'Traspasar a otro agente',
     handoffTo: 'Traspasar a {agent}',
@@ -145,6 +147,9 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
       countdown: 'en {time}',
       back: '⏸ vuelve {time}'
     },
+    model: { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' },
+    modelWeekly: '{model} · semana',
+    tone: { room: 'Margen', near: 'Casi', full: 'Agotado' },
     frozenTag: {
       until: '❄ hasta {time}',
       plain: '❄ congelada'
@@ -178,6 +183,26 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
       noOther: 'No hay otra cuenta de {vendor} a la que mover las sesiones. Se quedan en esta.',
       moveFailed: 'No se pudieron mover todas las sesiones: {message}'
     },
+    historyReadFailed:
+      'No se pudo leer el historial de límites guardado ({code}). Las lecturas nuevas se conservan solo hasta que Moly se reinicie; el archivo guardado se deja como está.',
+    historyWriteFailed:
+      'No se pudo guardar el historial de límites ({code}). Se volverá a intentar.',
+    history: {
+      summary: {
+        one: '{account}: uso de límites en el último {count} día. {lines}',
+        many: '{account}: uso de límites en los últimos {count} días. {lines}'
+      },
+      empty: {
+        one: 'Aún no hay lecturas del último {count} día.',
+        many: 'Aún no hay lecturas de los últimos {count} días.'
+      },
+      daysAgo: { one: 'hace {count} día', many: 'hace {count} días' },
+      line: '{label} {value}',
+      modelWeek: 'Semana · {model}',
+      end: 'ahora',
+      noValue: '–',
+      readFailed: 'No se pudo leer el historial de límites: {message}'
+    },
     short: {
       fiveHour: '5 h',
       weekly: 'Semana'
@@ -188,14 +213,14 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
   },
   isolation: {
     launcherPathUnsupported:
-      'Moly Lab no puede escribir sus protecciones de comandos: los archivos de comandos de Windows no pueden contener la ruta {path}. Instala Moly Lab en la misma unidad que tu carpeta de usuario, en una carpeta cuya ruta tenga solo letras latinas sin acentos, dígitos, espacios y signos de puntuación comunes, y ninguna comilla.',
+      'Moly no puede escribir sus protecciones de comandos: los archivos de comandos de Windows no pueden contener la ruta {path}. Instala Moly en la misma unidad que tu carpeta de usuario, en una carpeta cuya ruta tenga solo letras latinas sin acentos, dígitos, espacios y signos de puntuación comunes, y ninguna comilla.',
     installFailed: 'No se pudieron instalar las protecciones de la sesión: {message}'
   },
   strict: {
     linkInvalid: 'Escribe una ruta dentro de tu carpeta personal, como .nvm o .config/mise',
     folderUnreadable:
-      'Moly Lab no puede leer {path}, así que no puede comprobar si tiene enlaces a carpetas privadas',
-    linkMolylab: 'La carpeta de Moly Lab nunca se comparte en modo estricto',
+      'Moly no puede leer {path}, así que no puede comprobar si tiene enlaces a carpetas privadas',
+    linkMolylab: 'La carpeta de Moly nunca se comparte en modo estricto',
     linkLibrary:
       'Comparte una carpeta dentro de Library, como Library/Keychains, no Library entera',
     linkStartupFile: 'Los archivos de inicio de la shell nunca se comparten en modo estricto',
@@ -265,7 +290,7 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
       missing: 'no encontrado',
       'never-shared': 'nunca se comparte',
       invalid: 'no permitido',
-      loop: 'lleva a la carpeta de Moly Lab'
+      loop: 'lleva a la carpeta de Moly'
     },
     failed: 'No se pudo cambiar el aislamiento de este espacio. Inténtalo de nuevo.',
     configTitle: 'Habilidades, plugins y hooks',
@@ -289,7 +314,7 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
   },
   spaceAccounts: {
     title: 'Cuentas',
-    lead: 'Las sesiones de este espacio usan solo estas cuentas y empiezan en la que más margen tiene. Moly Lab rechaza los comandos habituales que las cambian, pero los agentes se ejecutan con tu usuario del Mac, así que no puede impedir que uno lea los accesos de tus otros espacios.',
+    lead: 'Las sesiones de este espacio usan solo estas cuentas y empiezan en la que más margen tiene. Moly rechaza los comandos habituales que las cambian, pero los agentes se ejecutan con tu usuario del Mac, así que no puede impedir que uno lea los accesos de tus otros espacios.',
     left: 'queda {percent}%',
     notRead: 'aún sin leer',
     remove: 'Quitar {name} de este espacio',
@@ -328,9 +353,6 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
       '{label} necesita volver a entrar. El prompt se enviará de nuevo cuando se haya entrado.',
     hitContinue: '{agent} alcanzó su {window}. Sigue {time}.',
     hitReset: '{agent} alcanzó su {window}. Se reinicia {time}.',
-    fiveHour: 'límite de 5 horas',
-    weekly: 'límite semanal',
-    usage: 'límite de uso',
     resetNotice: 'Límite reiniciado; seguimos.',
     resumed: '{agent} sigue tras el reinicio del límite'
   },
@@ -366,10 +388,19 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     noTarget:
       '{agent} no puede ejecutarse en este espacio. Primero añade una cuenta de {agent} en los ajustes del espacio.',
     summaryUnfinished: 'El turno del resumen para el traspaso no terminó',
-    stoppedAgent: 'El agente no se detuvo, así que Moly Lab detuvo su proceso.',
+    stoppedAgent: 'El agente no se detuvo, así que Moly detuvo su proceso.',
     stopFailed: 'No se pudo detener el trabajo actual: {message}. El cambio espera a que termine.',
     workingTitle: 'Esta sesión está trabajando',
-    workingQuestion: '¿Detener el trabajo actual y seguir en {label}?'
+    workingQuestion: '¿Detener el trabajo actual y seguir en {label}?',
+    notSwitched: {
+      autoOff: 'Sin cambio: el cambio automático está desactivado (Ajustes).',
+      noOther: 'Sin cambio: no hay otra cuenta de {agent} en este espacio.',
+      allExhausted: 'Sin cambio: las demás cuentas de {agent} también están en su límite.',
+      frozen: 'Sin cambio: una cuenta de {agent} con margen está congelada.',
+      needSignIn:
+        'Sin cambio: una cuenta de {agent} con margen debe iniciar sesión de nuevo (Cuentas).',
+      failedRecently: 'Sin cambio: falló el cambio a otra cuenta de {agent}.'
+    }
   },
   identity: {
     title: 'Identidad',
@@ -566,6 +597,21 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     idleReaperHelp:
       'Detiene los agentes tras un tiempo sin actividad para liberar memoria. Sus chats siguen disponibles y los agentes se reconectan al abrirlos.',
     idleReaperInvalid: 'Escribe un número entero de minutos mayor que cero.',
+    keepAgentsUpdated: 'Mantener Claude Code y Codex al día',
+    keepAgentsUpdatedHelp:
+      'Moly comprueba una vez al día. Si está activado, también actualiza una CLI por su cuenta mientras ninguna de sus sesiones esté trabajando. Si no, una tarjeta abajo a la derecha ofrece la actualización: las sesiones que trabajan se reinician con la nueva versión y continúan.',
+    cliUpdates: {
+      versions: 'Instalada: {installed} · Última: {latest}',
+      notFound: 'no encontrada',
+      unreadable: 'no se pudo leer la versión',
+      notChecked: 'aún sin comprobar',
+      notReported: 'su instalador no la indica',
+      checking: 'Comprobando…',
+      updated: 'Actualizada: {time}',
+      neverUpdated: 'Moly aún no la ha actualizado',
+      failed: 'Error al actualizar: {reason}',
+      checkNow: 'Comprobar ahora'
+    },
     tasksOnThisMac: 'Tareas a la vez en este Mac',
     machineStatus: {
       one: 'Este Mac: {cores} núcleo, {memoryGB} GB · ocupado ahora al {busyPct}%',
@@ -606,7 +652,7 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     off: 'Desactivado',
     awakeHelp: 'Evita la suspensión por inactividad. Lo que hace cerrar la tapa se elige abajo.',
     macSleepPermissionPrompt:
-      'Moly Lab quiere cambiar si puede apagar y encender el reposo del Mac mientras trabajan los agentes.',
+      'Moly quiere cambiar si puede apagar y encender el reposo del Mac mientras trabajan los agentes.',
     lid: {
       title: 'Con la tapa cerrada',
       menuNote:
@@ -672,7 +718,34 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     summaryLanguageHelp:
       'Los resúmenes de objetivos, las notas de “hecho” y las respuestas del orquestador se escriben en este idioma.',
     about: 'Acerca de',
-    build: 'Moly Lab {version} · compilado {builtAt}',
+    build: 'Moly {version} · compilada {builtAt}',
+    updatesFromReleases:
+      'Las actualizaciones llegan de las versiones publicadas de Moly en GitHub.',
+    releaseUpdate: {
+      checkNow: 'Comprobar ahora',
+      checking: 'Buscando actualizaciones…',
+      upToDate: 'Moly está al día.',
+      downloading: 'Descargando Moly {version}…',
+      downloaded: 'Moly {version} está descargada.',
+      checkFailed: 'No se pudieron buscar actualizaciones: {reason}',
+      downloadFailed: 'No se pudo descargar Moly {version}: {reason}',
+      installFailed: 'No se pudo instalar Moly {version}: {reason}',
+      log: 'Moly no pudo buscar, descargar o instalar una versión: {detail}',
+      reason: {
+        badAnswer: 'el servidor de actualizaciones dio una respuesta inesperada.',
+        unexpected: 'un error inesperado ({code}).',
+        unreachable: 'no se pudo conectar con el servidor de actualizaciones ({code}).',
+        noFile: 'la última versión no tiene un archivo de actualización para este sistema.',
+        damaged: 'el archivo descargado está dañado.',
+        foreignSignature: 'el archivo descargado no está firmado por el editor de Moly.',
+        signatureUnread: 'no se pudo comprobar la firma del archivo descargado.',
+        systemRefused: 'macOS no la aceptó. {detail}',
+        systemSilent: 'macOS no respondió a tiempo.',
+        notFinished: 'la instalación no terminó.',
+        installerNotStarted: 'no se pudo iniciar el instalador ({code}).',
+        notThisComputer: 'MOLY_UPDATE_FEED debe ser una dirección http con puerto en este equipo.'
+      }
+    },
     changelog: 'Novedades',
     help: 'Ayuda',
     accounts: 'Cuentas',
@@ -694,9 +767,10 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
       many: '{count} servidores MCP sin secreto'
     },
     version: 'v{version}',
-    aboutVersion: 'Acerca de Moly Lab {version}',
+    aboutVersion: 'Acerca de Moly {version}',
     cliMissing: 'no instalado',
-    openChangelog: 'Abrir'
+    openChangelog: 'Abrir',
+    changeGroups: { new: 'Novedades', improved: 'Mejoras', fixed: 'Correcciones' }
   },
   accounts: {
     lead: 'Al añadir una cuenta se abre el acceso oficial en tu navegador.',
@@ -720,7 +794,7 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     waiting: 'Termina de entrar en tu navegador.',
     sameEmail: 'Mismo email que {label}: se añadió como perfil aparte',
     remove: 'Quitar',
-    removeConfirm: 'Quita la cuenta de Moly Lab y elimina su carpeta.',
+    removeConfirm: 'Quita la cuenta de Moly y elimina su carpeta.',
     codeCopied: 'Código copiado. Pégalo en la página de GitHub que se abrió.',
     copyCode: 'Copiar código',
     openGithub: 'Abrir GitHub',
@@ -760,5 +834,58 @@ export const accountsAndSettings: Pick<Translation<'es'>, KeysOf<'accounts-and-s
     },
     settings: 'Renombrar, quitar, elegir espacios y cuentas de GitHub o Linear:',
     openSettings: 'Ajustes'
+  },
+  projectSecrets: {
+    badName:
+      'Un nombre de secreto usa letras, dígitos y guiones bajos, hasta 128, y no empieza por un dígito.',
+    reservedName:
+      'Moly define o protege {name} en cada sesión, así que no puede ser el nombre de un secreto. Elige otro nombre.',
+    nameTaken:
+      'Este proyecto ya tiene un secreto llamado {name}. Usa ese nombre para cambiar su valor.',
+    emptyValue: 'Escribe un valor para el secreto.',
+    multilineValue:
+      'El valor de un secreto debe ser una sola línea, sin saltos de línea ni caracteres nulos.',
+    longValue: 'Este valor es más largo de lo que cabe en una variable de entorno.',
+    unknown: 'Este proyecto no tiene ningún secreto llamado {name}.',
+    saveFailed: 'No se pudo guardar el secreto {name}: {reason}',
+    removeFailed: 'No se pudo eliminar el secreto {name}: {reason}. Sigue en el proyecto.',
+    requestMissing: 'Esta solicitud de secreto ya no espera respuesta.',
+    notAsked: 'Esta solicitud no pedía {name}.',
+    valueRefused: '{name}: {reason}',
+    card: {
+      wants: { one: '{agent} pide {count} secreto', many: '{agent} pide {count} secretos' },
+      waiting: { one: 'Esperando el valor', many: 'Esperando los valores' },
+      show: 'Mostrar {name}',
+      decline: 'Rechazar',
+      keep: 'Una línea por valor, hasta {max} caracteres. El agente sabe el nombre y si se guardó, nunca el valor.',
+      saved: {
+        one: '{names} guardado. Las sesiones nuevas de este proyecto lo reciben; reinicia esta sesión para pasárselo.',
+        many: '{names} guardados. Las sesiones nuevas de este proyecto los reciben; reinicia esta sesión para pasárselos.'
+      },
+      declined: 'Rechazado. Al agente se le dijo que no para {names} y sigue adelante.',
+      failed: 'No se pudo responder a esta solicitud de secreto.'
+    },
+    title: 'Secretos',
+    lead: 'Los valores se quedan en tu Llavero. Cada sesión nueva de este proyecto recibe cada uno como variable de entorno con ese nombre. Moly nunca muestra un valor, y a los agentes nunca se les da uno en el resultado de una herramienta.',
+    empty: 'Aún no hay secretos. Añade uno para que lo reciba cada sesión nueva de este proyecto.',
+    add: 'Añadir secreto',
+    test: 'Probar',
+    testing: 'Probando…',
+    notTested: 'Sin probar',
+    tested: 'Probado ahora mismo. Los valores se comprueban, nunca se muestran.',
+    name: 'Nombre',
+    value: 'Valor',
+    valueHint:
+      'Una sola línea, hasta {max} caracteres. Se guarda una vez y no se vuelve a mostrar.',
+    newValueFor: 'Nuevo valor de {name}',
+    replace: 'Reemplazar',
+    replaceName: 'Reemplazar {name}',
+    setValue: 'Definir valor',
+    setValueFor: 'Definir el valor de {name}',
+    removeName: 'Quitar {name}',
+    removeAsk: '¿Quitar {name}? Las sesiones nuevas no lo recibirán.',
+    restart: 'Las sesiones en curso conservan el conjunto anterior hasta que se reinicien.',
+    save: 'Guardar',
+    testFailed: 'No se pudieron comprobar los secretos: {reason}'
   }
 }

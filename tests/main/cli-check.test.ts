@@ -83,10 +83,10 @@ it('a CLI whose launcher cannot be resolved carries why and does not block the o
   vi.mocked(findCliOnPath)
     .mockResolvedValueOnce(fakeCommand(binDir, 'claude'))
     .mockResolvedValueOnce(null)
-    .mockRejectedValueOnce(new Error('grok.cmd starts no program Moly Lab can run'))
+    .mockRejectedValueOnce(new Error('grok.cmd starts no program Moly can run'))
   expect(await readCliVersions(binDir)).toEqual({
     current: { claude: '2.1.230', codex: null, grok: null },
-    readErrors: { ...NO_READ_ERRORS, grok: 'grok.cmd starts no program Moly Lab can run' }
+    readErrors: { ...NO_READ_ERRORS, grok: 'grok.cmd starts no program Moly can run' }
   })
 })
 
@@ -98,6 +98,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => pathValue,
+      nodeRunner: process.execPath,
       freshPathValue: async () => pathValue,
       emit: () => {}
     })
@@ -137,7 +138,7 @@ it("grok's version is read; 1.0.78 shows grokUnchecked and leaves the Claude/Cod
     expect.objectContaining({ PATH: binDir })
   )
   expect(grokUncheckedNotice(current)).toBe(
-    `Grok 1.0.78 has not been checked with Moly Lab (checked: ${GROK_CHECKED_VERSION}).`
+    `Grok 1.0.78 has not been checked with Moly (checked: ${GROK_CHECKED_VERSION}).`
   )
   expect(grokUncheckedNotice({ ...current, grok: GROK_CHECKED_VERSION })).toBeNull()
   expect(grokUncheckedNotice({ ...current, grok: null })).toBeNull()
@@ -164,6 +165,7 @@ it('runSelfCheck records the versions and ends "verified" when every check passe
     const events: MolyEvent[] = []
     const result = runSelfCheck({
       pathValue: binDir,
+      nodeRunner: process.execPath,
       state: defaultState,
       record,
       emit: (event) => events.push(event),
@@ -218,6 +220,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
       freshPathValue: async () => binDir,
       emit: (event) => events.push(event)
     })
@@ -244,6 +247,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
       freshPathValue: async () => binDir,
       emit: () => {}
     })
@@ -279,6 +283,7 @@ it(
     const service = new CliCheckService({
       store: new StateStore(join(binDir, 'state.json')),
       pathValue: async () => '/fallback',
+      nodeRunner: process.execPath,
       freshPathValue: async () => binDir,
       emit: (event) => events.push(event)
     })
@@ -289,6 +294,10 @@ it(
     const expected = { ...ended, current: { ...ended.current, claude: '2.1.230' } }
     expect(await service.get()).toEqual(expected)
     expect(events.at(-1)).toEqual({ type: 'cli-check', check: expected })
+
+    expect((await service.refresh('claude')).check.results).toEqual(ended.results)
+    await fakeVersion('claude', '2.1.231 (Claude Code)')
+    expect((await service.refresh('claude')).check.results).toEqual([])
   },
   SHELL_TEST_TIMEOUT_MS
 )
@@ -302,7 +311,7 @@ it('peer-refused passes only when the control received the ping and the Moly ses
   })
   expect(peerVerdict({ control: false, moly: true })).toEqual({
     ok: false,
-    detail: 'A message from another session reached the Moly Lab session'
+    detail: 'A message from another session reached the Moly session'
   })
 })
 
@@ -316,7 +325,7 @@ it('cross-space messaging passes only with delivery to the control, or with one 
   })
   expect(crossSpaceVerdict({ control: true, moly: false })).toEqual({
     ok: true,
-    detail: 'The ping from another space reached the control session and not the Moly Lab session'
+    detail: 'The ping from another space reached the control session and not the Moly session'
   })
 })
 

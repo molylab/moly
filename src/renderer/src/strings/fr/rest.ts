@@ -6,9 +6,11 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
     file: 'Fichier',
     close: 'Fermer',
     safeReload: 'Rechargement sécurisé',
-    label: 'Menu Moly Lab',
+    label: 'Menu Moly',
     whatsNew: 'Nouveautés',
-    quit: 'Quitter Moly Lab'
+    about: 'À propos de Moly',
+    hide: 'Masquer Moly',
+    quit: 'Quitter Moly'
   },
   diagnostics: {
     commands: {
@@ -28,19 +30,19 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
     export: 'Exporter les diagnostics',
     menu: 'Exporter les diagnostics…',
     show: 'Afficher dans le dossier',
-    help: 'Enregistre un zip dans Téléchargements : les journaux de Moly Lab, la version, des informations sur cet ordinateur et les programmes trouvés. Aucun dossier de compte ni aucune conversation ; les formats de jeton connus sont retirés. Relisez-le avant de l’envoyer.',
+    help: 'Enregistre un zip dans Téléchargements : les journaux de Moly, la version, des informations sur cet ordinateur et les programmes trouvés. Aucun dossier de compte ni aucune conversation ; les formats de jeton connus sont retirés. Relisez-le avant de l’envoyer.',
     saved: '{file} enregistré.',
     failed: 'Impossible d’enregistrer les diagnostics dans {folder} : {reason}',
     timedOut: 'délai dépassé',
     readme: [
-      'Diagnostics de Moly Lab',
+      'Diagnostics de Moly',
       '',
-      'Ce zip aide un ingénieur à comprendre pourquoi Moly Lab a mal fonctionné sur cet ordinateur. Il contient :',
-      '- build.json : la version de Moly Lab et les versions d’Electron, Chrome et Node qu’elle embarque',
-      '- system.json : la version du système, le processeur, la langue, la mémoire, les écrans et les dossiers propres à Moly Lab',
+      'Ce zip aide un ingénieur à comprendre pourquoi Moly a mal fonctionné sur cet ordinateur. Il contient :',
+      '- build.json : la version de Moly et les versions d’Electron, Chrome et Node qu’elle embarque',
+      '- system.json : la version du système, le processeur, la langue, la mémoire, les écrans et les dossiers propres à Moly',
       '- environment.json : les dossiers de PATH, quelques variables qui indiquent où chercher les programmes et le nom de toutes les autres variables, sans leur valeur',
-      '- programs.json : où Moly Lab a trouvé claude, codex, grok, gh, git et Git Bash, leurs versions ou pourquoi ils sont introuvables',
-      '- shims/ : les fichiers de lancement qu’écrit Moly Lab, ainsi que le nom, la taille et la date de tout le reste de ce dossier',
+      '- programs.json : où Moly a trouvé claude, codex, grok, gh, git et Git Bash, leurs versions ou pourquoi ils sont introuvables',
+      '- shims/ : les fichiers de lancement qu’écrit Moly, ainsi que le nom, la taille et la date de tout le reste de ce dossier',
       '- logs/ : la fin de exit.log, start.log et restart-problems.jsonl ; listing.json indique lesquels manquaient ou n’ont pas pu être lus',
       '',
       'Il ne contient jamais de dossiers de compte, de conversations, de réglages, de projets ni de clés enregistrées. Les formats de jeton connus sont remplacés par [redacted].',
@@ -51,12 +53,13 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
   },
   app: {
     moly: 'Moly',
-    name: 'Moly Lab'
+    name: 'Moly'
   },
   palette: {
     conversations: 'Dans les conversations',
     session: '{agent} · {task}',
-    archivedSession: '{agent} · {task} · Archivée',
+    archived: 'Archivée',
+    untitled: 'Conversation sans titre',
     placeholder: 'Rechercher, ou tapez > pour les actions',
     recent: 'Sessions récentes',
     sessions: 'Sessions',
@@ -86,6 +89,11 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
     openFolder: 'Ouvrir un dossier',
     createNew: 'Créer un projet',
     name: 'Nom du projet',
+    shownName: 'Nom',
+    shownNameLine: 'Visible uniquement dans Moly ; le dossier garde son nom.',
+    renameInvalid: 'Le nom du projet doit contenir entre 1 et {max} caractères',
+    renameUnreadable:
+      'Le nom du projet doit contenir un caractère visible et aucun contrôle de direction du texte',
     location: 'Créer dans',
     choose: 'Choisir…',
     create: 'Créer',
@@ -98,7 +106,7 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
     folderCreateFailed:
       'Impossible de créer le dossier du projet. Choisissez un emplacement accessible en écriture.',
     unsupportedPath:
-      'Moly Lab ne peut pas utiliser ce dossier. Les chemins qui commencent par \\\\?\\ ou \\\\.\\ ne sont pas pris en charge ; choisissez le dossier par son chemin habituel.',
+      'Moly ne peut pas utiliser ce dossier. Les chemins qui commencent par \\\\?\\ ou \\\\.\\ ne sont pas pris en charge ; choisissez le dossier par son chemin habituel.',
     createRepositoryHint: 'Un dépôt sera créé dans ce dossier.',
     createRepository: 'Créer le dépôt et ajouter le projet',
     commitTitle: 'Nom dans les commits',
@@ -226,36 +234,82 @@ export const rest: Pick<Translation<'fr'>, KeysOf<'rest'>> = {
       one: '{count} message en file d’attente',
       many: '{count} messages en file d’attente'
     },
-    installed: 'Une nouvelle version est installée',
-    restartNow: 'Redémarrer maintenant',
-    checkFailed: 'Impossible de vérifier la version installée de Moly Lab.'
+    checkFailed: 'Impossible de vérifier la version installée de Moly.'
   },
   tray: {
-    open: 'Ouvrir Moly Lab',
-    quit: 'Quitter Moly Lab',
+    open: 'Ouvrir Moly',
+    quit: 'Quitter Moly',
     waiting: {
-      one: 'Moly Lab · {count} session a besoin de vous',
-      many: 'Moly Lab · {count} sessions ont besoin de vous'
+      one: 'Moly · {count} session a besoin de vous',
+      many: 'Moly · {count} sessions ont besoin de vous'
+    }
+  },
+  star: {
+    give: 'Donner une étoile',
+    given: 'Étoile donnée',
+    send: 'Envoyer',
+    sent: 'Envoyée',
+    later: 'Pas maintenant',
+    close: 'Fermer',
+    from: 'de @{login}',
+    accounts: 'Quel compte la donne',
+    unexpected: 'Impossible de terminer l’action. Réessayez.',
+    failed:
+      'GitHub n’a pas accepté l’étoile de @{login}. Vérifiez que le compte est connecté et réessayez.',
+    medal: {
+      title: 'C’est qui, la bonne chienne ?',
+      body: 'Donnez une étoile à Moly sur GitHub pour que d’autres la trouvent.',
+      thanks: 'Moly est une bonne chienne !',
+      thanksBody: 'Merci, l’étoile est sur GitHub.'
+    },
+    catch: {
+      title: 'Moly n’arrive pas à attraper l’étoile',
+      body: 'Aidez-la : donnez une étoile à Moly sur GitHub.',
+      thanks: 'Attrapée !',
+      thanksBody: 'Merci, l’étoile est sur GitHub.'
+    },
+    sky: {
+      title: 'Il manque une étoile',
+      body: 'Ajoutez-la sur GitHub et plus de gens trouveront Moly.',
+      thanks: 'Toutes les étoiles sont là',
+      thanksBody: 'Merci, la vôtre est sur GitHub.'
+    },
+    peek: {
+      title: 'Moly vous plaît ?',
+      body: 'Une étoile sur GitHub aide les autres à la trouver.',
+      thanks: 'Merci !',
+      thanksBody: 'L’étoile est sur GitHub.'
+    },
+    fall: {
+      title: 'Une étoile attrapée pour Moly',
+      body: 'L’envoyer sur GitHub ?',
+      thanks: 'En route vers GitHub !',
+      thanksBody: 'Merci pour l’étoile.'
+    },
+    corner: {
+      title: 'Ouaf ! Vous me donnez une étoile ?',
+      body: 'Sur GitHub, en un clic.',
+      thanks: 'Ouaf ! Merci !',
+      thanksBody: 'L’étoile est sur GitHub.'
     }
   },
   quitOffer: {
     stopped: {
-      one: 'Le travail s’est arrêté dans {count} session à la fermeture de Moly Lab',
-      many: 'Le travail s’est arrêté dans {count} sessions à la fermeture de Moly Lab'
+      one: 'Le travail s’est arrêté dans {count} session à la fermeture de Moly',
+      many: 'Le travail s’est arrêté dans {count} sessions à la fermeture de Moly'
     },
     resumeAll: 'Tout reprendre',
     notNow: 'Pas maintenant',
-    session: 'Le travail s’est arrêté ici à la fermeture de Moly Lab',
+    session: 'Le travail s’est arrêté ici à la fermeture de Moly',
     resume: 'Reprendre'
   },
   restart: {
-    problems: 'Moly Lab a redémarré avec des problèmes',
+    problems: 'Moly a redémarré avec des problèmes',
     problemsSaveFailed:
-      'Moly Lab n’a pas pu garder ces problèmes de redémarrage pour le prochain lancement',
-    problemsReadFailed:
-      'Moly Lab n’a pas pu lire ni effacer les problèmes de son dernier redémarrage',
-    title: 'Redémarrage de Moly Lab',
-    quitTitle: 'Fermeture de Moly Lab',
+      'Moly n’a pas pu garder ces problèmes de redémarrage pour le prochain lancement',
+    problemsReadFailed: 'Moly n’a pas pu lire ni effacer les problèmes de son dernier redémarrage',
+    title: 'Redémarrage de Moly',
+    quitTitle: 'Fermeture de Moly',
     turns: {
       one: 'Attente de la fin de {count} tour en cours (jusqu’à {seconds} s)',
       many: 'Attente de la fin de {count} tours en cours (jusqu’à {seconds} s)'

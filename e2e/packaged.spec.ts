@@ -18,6 +18,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { adapterCommand, ADAPTER_BIN } from '../src/main/agents/adapters'
 import { installGuards } from '../src/main/finish/git-hooks'
 import { resolveShellPath } from '../src/main/agents/shell-path'
+import { nodeRunner } from '../src/main/process/node-runner'
 import { spawnProcess } from '../src/main/process/spawn'
 import { stopProcessTree } from '../src/main/process/stop-tree'
 import { parseChangelog } from '../src/renderer/src/changelog'
@@ -25,6 +26,7 @@ import { formatDay } from '../src/renderer/src/format'
 import { t } from '../src/renderer/src/strings/t'
 import { expectCleanExitLog, stubPicker } from './launch'
 import { fixtureGitEnv, runGit } from '../tests/fixtures/git'
+import { fakeAgentCommand } from '../tests/fixtures/fake-agent-command'
 import { fakeLaunchers } from '../tests/fixtures/fake-launchers'
 import { hostPlatform, makeTestHome } from '../tests/test-home'
 import { bundleProblems, fuseState } from '../scripts/windows-bundle.mjs'
@@ -40,10 +42,14 @@ import {
 } from './host'
 
 const packaged = packagedLayout(hostPlatform, resolve('.'), process.env)
+const runner = nodeRunner(hostPlatform === 'mac', true, packaged.executable)
 
 function launchEnv(dir: string): Record<string, string> {
   makeTestHome(join(dir, 'home'), hostPlatform)
-  return minimalLaunchEnv(hostPlatform, dir, process.env, gitDirOnPath(hostPlatform, process.env))
+  return {
+    ...minimalLaunchEnv(hostPlatform, dir, process.env, gitDirOnPath(hostPlatform, process.env)),
+    MOLY_AGENT_COMMAND: fakeAgentCommand()
+  }
 }
 
 test.beforeAll(() => {
@@ -71,10 +77,13 @@ async function withBundle(
   }
 }
 
-test('the bundle starts as Moly Lab, hides on close, reopens on activate and quits', async () => {
+test('the bundle starts under its product name, hides on close, reopens on activate and quits', async () => {
   await withBundle(async (app) => {
     const page = await app.firstWindow()
-    expect(await app.evaluate(({ app }) => app.getName())).toBe(t('app.name'))
+    const { productName } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      productName: string
+    }
+    expect(await app.evaluate(({ app }) => app.getName())).toBe(productName)
     await expect(page.getByRole('navigation', { name: t('sidebar.label') })).toBeVisible()
     expect(
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())
@@ -128,7 +137,7 @@ test('a second bundle launch exits and reopens the first window', async () => {
 
 for (const kind of ['claude', 'codex'] as const) {
   test(`the ${kind} adapter initializes from inside the bundle`, async () => {
-    const command = await adapterCommand(kind, await resolveShellPath())
+    const command = await adapterCommand(kind, await resolveShellPath(), runner)
     const bundled = join(packaged.appRoot, 'node_modules', ADAPTER_BIN[kind])
     const args = command.args.map((arg) => (arg.endsWith(ADAPTER_BIN[kind]) ? bundled : arg))
     // The app writes this wrapper into the home only at start, which this check skips.
@@ -137,7 +146,7 @@ for (const kind of ['claude', 'codex'] as const) {
     await installGuards(paths)
     const env =
       kind === 'codex' ? { ...command.env, CODEX_PATH: paths.codexWrapperFile } : command.env
-    const child = spawnProcess(packaged.executable, args, {
+    const child = spawnProcess(command.command, args, {
       cwd: packaged.cwd,
       env,
       detached: true,
@@ -179,7 +188,7 @@ function bundledGuardPaths(root: string): Parameters<typeof installGuards>[0] {
     codexRulesSource: join(packaged.appRoot, 'resources/codex/molylab.rules'),
     codexRulesFile: join(guards, 'codex.rules'),
     policy: {
-      runner: packaged.executable,
+      runner,
       script: join(packaged.appRoot, 'out/main/guard-policy.js')
     }
   }
@@ -241,7 +250,7 @@ test('About shows version, build date and changelog', async () => {
     const entry = parseChangelog(readFileSync('CHANGELOG.md', 'utf8'))[0]
     const changelog = page.getByRole('region', { name: t('settings.changelog') })
     await expect(changelog).toContainText(entry.version)
-    await expect(changelog).toContainText(entry.lines[0])
+    await expect(changelog).toContainText(entry.groups[0].changes[0].text)
   })
 })
 

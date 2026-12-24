@@ -13,6 +13,7 @@ import {
   menuCounts,
   nowBadge,
   openBoardPage,
+  picksOnBoard,
   withPullCounts,
   BOARD_HOME
 } from '../../src/renderer/src/board-menu'
@@ -51,7 +52,15 @@ function lane(
 }
 
 function waitingRow(sessionId: string, space: SpaceTagData): BoardModel['needsYou'][number] {
-  return { kind: 'question', space, sessionId, requestId: null, title: 'Question', since: '' }
+  return {
+    kind: 'question',
+    space,
+    sessionId,
+    requestId: null,
+    questionRef: 'wait',
+    title: 'Question',
+    since: ''
+  }
 }
 
 const NO_LED: BoardModel['led'] = { needs: [], groups: [], asking: new Set() }
@@ -80,6 +89,7 @@ function busyModel(): BoardModel {
         space: home,
         sessionId: 'stopped',
         requestId: null,
+        questionRef: null,
         title: 'stopped',
         since: ''
       }
@@ -190,4 +200,12 @@ it('counts pull requests that wait on the author with what waits, per space too'
     kind: 'waiting',
     count: 1
   })
+})
+
+it('keeps only the picks the Now page shows, waiting or running', () => {
+  const content = boardContent(busyModel(), null)
+  expect(picksOnBoard(content, ['seen', 'asking', 'builder', 'gone'])).toEqual([
+    'asking',
+    'builder'
+  ])
 })

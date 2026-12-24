@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises'
 
 export const UNPACKED_DIR = 'dist/win-unpacked'
 export const APP_ROOT = 'resources/app'
-export const EXECUTABLE = 'Moly Lab.exe'
+export const EXECUTABLE = 'Moly.exe'
 
 /** Paths under APP_ROOT that a working app cannot start without. */
 export const REQUIRED_APP_FILES = [
@@ -15,6 +15,7 @@ export const REQUIRED_APP_FILES = [
   'out/main/build.json',
   'out/main/guard-policy.js',
   'out/main/lid-watchdog.js',
+  'resources/app-update.yml',
   'node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js',
   'node_modules/@agentclientprotocol/codex-acp/dist/index.js'
 ]

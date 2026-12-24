@@ -13,6 +13,7 @@ import {
   type CreateElicitationRequest,
   type CreateElicitationResponse
 } from '@agentclientprotocol/sdk'
+import type { ForkSessionResponse } from '@agentclientprotocol/sdk/unstable'
 import { spawnProcess, type ChildProcessByStdio } from '../process/spawn'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -22,21 +23,35 @@ import { Readable, Writable } from 'node:stream'
 import { promptBlocks, joinPromptParts, type PromptPart } from './prompt-images'
 import type { AgentKind, AgentProcess, PromptImage } from '../../shared/types'
 import { t } from '../../renderer/src/strings/t'
-import { AGENT_GROUP_MARKER, withStartTime } from './agent-processes'
+import { withStartTime } from './agent-processes'
+import { AGENT_GROUP_MARKER, loadProcessSnapshot } from './process-snapshot'
+import { selectSessionProcesses, withRecorded } from './session-processes'
 import { platform } from '../platform'
 import { adapterCommand } from './adapters'
 import { stopProcessTree } from '../process/stop-tree'
+import { endAgentProcesses } from './end-agent-processes'
 import { airMeta, parseAirEnvelope, type AirMethods, type UpdateEnvelope } from './air'
 import { airMessages, AIR_NOTIFICATION } from './air-stream'
+import type { ForkMeta } from './fork-point'
+import {
+  failureError,
+  failureReply,
+  replayedFailureAsReply,
+  sessionFailureOf
+} from './session-failure'
 
 // claude-agent-acp sends the replay-end marker before its load response, so a marker still
 // missing this long after the response never comes.
 const REPLAY_END_TIMEOUT_MS = 10_000
 // Enough for Grok's refusal: the reason, an example profile and the closing error line.
 const STDERR_TAIL_CHARS = 2_000
+// A process that leaves the group and loses its parent within one interval is tied to the session only by its
+// marker; one that also scrubbed the marker in that time is not seen.
+const OUTSIDE_SCAN_MS = 15_000
 
 export type AcpMeta = {
   claudeCode?: { options?: object; emitRawSDKMessages?: { type: 'rate_limit_event' }[] }
+  jetbrains?: ForkMeta['jetbrains']
 }
 
 // The SDK's stable types leave out client system prompts, which both adapters accept.
@@ -45,12 +60,16 @@ type SystemPromptRequest = NewSessionRequest & {
 }
 
 export interface StartOptions {
-  /** Persists the record; called a second time on Windows with its start time added, same pid and token. */
-  onSpawn?: (record: AgentProcess) => Promise<void>
+  /**
+   * Persists the record; called again, same pid and token, on Windows with its start time added and on macOS
+   * whenever processes that left its group are found. Calls never overlap.
+   */
+  onRecord?: (record: AgentProcess) => Promise<void>
   onStopped?: (record: AgentProcess) => Promise<void>
   kind: AgentKind
   cwd: string
   pathValue: string
+  nodeRunner: string
   baseEnv?: NodeJS.ProcessEnv
   onQuestion?: (
     request: CreateElicitationRequest,
@@ -69,10 +88,16 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
   private readonly exitReason: Promise<Error>
   private terminated: Promise<void>
   private terminationFailed = false
+  private outsideScan: NodeJS.Timeout | undefined
+  // Scans run one after another, and a stop waits for the last one, so saves of the record stay in order.
+  private scanned: Promise<void> = Promise.resolve()
+  private scanFailing = false
   private sessionId: string | null = null
   private initialized: InitializeResponse | null = null
   private rulesInPrompts: string | null = null
   private stderrTail = ''
+  // Only Claude replays failures; any other update passes unchanged.
+  private replaying = false
 
   // Spawned detached, so it is also the id of the process group the agent's commands run in.
   get pid(): number | undefined {
@@ -83,6 +108,12 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
     return this.initialized
   }
 
+  // The stable SDK types leave session/fork out, so its capability is read untyped.
+  get canFork(): boolean {
+    const capabilities: object = this.initialized?.agentCapabilities?.sessionCapabilities ?? {}
+    return 'fork' in capabilities && Boolean(capabilities.fork)
+  }
+
   private constructor(
     private readonly child: AdapterProcess,
     private readonly kind: AgentKind,
@@ -90,6 +121,7 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
     onPermission: StartOptions['onPermission'],
     onQuestion: StartOptions['onQuestion'],
     private processRecord: AgentProcess | null,
+    private readonly onRecord: StartOptions['onRecord'],
     private readonly onStopped: StartOptions['onStopped']
   ) {
     super()
@@ -106,7 +138,7 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       )
       .onRequest(methods.client.session.requestPermission, ({ params }) => onPermission(params))
       .onNotification(methods.client.session.update, ({ params }) => {
-        this.emit('update', params)
+        this.emit('update', this.replaying ? replayedFailureAsReply(params) : params)
       })
       .onNotification(AIR_NOTIFICATION, parseAirEnvelope, ({ params }) => {
         this.emit('update', params)
@@ -136,6 +168,14 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
         resolve(error)
       })
     })
+    if (platform === 'mac' && processRecord)
+      this.outsideScan = setInterval(() => {
+        this.scanned = this.scanned
+          .then(() => this.recordOutside())
+          .catch((error: unknown) => {
+            console.warn('Scanning the processes of an agent session failed', error)
+          })
+      }, OUTSIDE_SCAN_MS).unref()
     // The whole group, even after the adapter exits, so CLIs it started do not outlive it.
     this.terminated = this.connection.closed.then(() => this.terminate())
     this.watchTermination()
@@ -145,7 +185,12 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
   // adapter that is still starting; initialize() completes the start.
   static async spawn(opts: StartOptions): Promise<AcpSession> {
     assertTaskFolder(opts.cwd)
-    const { command, args, env } = await adapterCommand(opts.kind, opts.pathValue, opts.baseEnv)
+    const { command, args, env } = await adapterCommand(
+      opts.kind,
+      opts.pathValue,
+      opts.nodeRunner,
+      opts.baseEnv
+    )
     const token = randomUUID()
     const options = { cwd: opts.cwd, env: { ...env, [AGENT_GROUP_MARKER]: token }, detached: true }
     // Grok is the CLI itself and says on stderr why it refused to start.
@@ -161,17 +206,18 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       opts.onPermission,
       opts.onQuestion,
       record,
+      opts.onRecord,
       opts.onStopped
     )
     try {
       if (record) {
         // Remembered before the slow start-time read, so a crash during it still leaves the agent to sweep.
-        await opts.onSpawn?.(record)
+        await opts.onRecord?.(record)
         const timed = await withStartTime(record, platform)
         // Once exited, the record may be forgotten already and must not come back.
         if (timed !== record && child.exitCode === null && child.signalCode === null) {
           session.processRecord = timed
-          await opts.onSpawn?.(timed)
+          await opts.onRecord?.(timed)
         }
       }
       return session
@@ -202,7 +248,10 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
                   'nativeSubagentSessions',
                   'loadReplayEnd',
                   // Makes adapters report the concrete model and effort instead of a Default entry.
-                  'recommendedValue'
+                  'recommendedValue',
+                  // Makes claude-agent-acp report provider retries. Codex would stop sending its
+                  // error text as chunks, so only Claude gets it.
+                  ...(this.kind === 'claude' ? ['sessionFailure'] : [])
                 ]
               }
             }
@@ -257,6 +306,7 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       this.connection.signal.addEventListener('abort', onAbort, { once: true })
       if (this.connection.signal.aborted) onAbort()
     })
+    this.replaying = true
     try {
       const response = await this.withExitReason(
         Promise.race([
@@ -279,9 +329,27 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
       this.sessionId = sessionId
       return { configOptions: response.configOptions ?? [] }
     } finally {
+      this.replaying = false
       if (onUpdate) this.off('update', onUpdate)
       if (onAbort) this.connection.signal.removeEventListener('abort', onAbort)
     }
+  }
+
+  // The new session starts running, as after session/new: no load follows.
+  async forkSession(
+    sourceSessionId: string,
+    meta: AcpMeta,
+    mcpServers: McpServer[],
+    systemPrompt: string
+  ): Promise<{ sessionId: string; configOptions: SessionConfigOption[] }> {
+    const response = await this.withExitReason(
+      this.connection.agent.request<ForkSessionResponse>('session/fork', {
+        sessionId: sourceSessionId,
+        ...this.sessionParams(meta, mcpServers, systemPrompt)
+      })
+    )
+    this.sessionId = response.sessionId
+    return { sessionId: response.sessionId, configOptions: response.configOptions ?? [] }
   }
 
   ext<M extends keyof AirMethods>(method: M, params: AirMethods[M]): Promise<unknown> {
@@ -304,6 +372,13 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
         )
       })
     )
+    // With typed failures Claude ends a failed turn with end_turn and names the failure in _meta.
+    const failure = sessionFailureOf(response._meta)
+    if (failure?.severity === 'error') {
+      const reply = failureReply(this.activeSessionId(), failure)
+      if (reply) this.emit('update', reply)
+      throw failureError(failure)
+    }
     // Claude and Codex report token usage at the top level of the response; Grok keeps its own in _meta.
     return {
       stopReason: response.stopReason,
@@ -351,8 +426,40 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
     return this.terminated
   }
 
+  // Notes processes that left the group while their parent still ties them to it, so a stop after the parent is
+  // gone, or the start-up sweep after a crash, still finds them by pid.
+  private async recordOutside(): Promise<void> {
+    if (!this.processRecord) return
+    let rows
+    try {
+      rows = await loadProcessSnapshot()
+    } catch (error) {
+      if (!this.scanFailing) console.warn('Reading the processes of an agent session failed', error)
+      this.scanFailing = true
+      return
+    }
+    this.scanFailing = false
+    const next = withRecorded(
+      this.processRecord,
+      rows,
+      selectSessionProcesses(rows, this.processRecord, process.pid)
+    )
+    if (next === this.processRecord) return
+    this.processRecord = next
+    await this.onRecord?.(next).catch((error: unknown) => {
+      console.warn('Saving the processes of an agent session failed', error)
+    })
+  }
+
   private async terminate(): Promise<void> {
-    await stopProcessTree(this.child, this.processRecord?.startedAt)
+    clearInterval(this.outsideScan)
+    await this.scanned
+    if (platform === 'mac' && this.processRecord) {
+      await endAgentProcesses(this.processRecord, async (record) => {
+        this.processRecord = record
+        await this.onRecord?.(record)
+      })
+    } else await stopProcessTree(this.child, this.processRecord?.startedAt)
     await this.exitReason
     if (this.processRecord) await this.onStopped?.(this.processRecord)
   }
@@ -391,7 +498,9 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
     this.rulesInPrompts = supported ? null : (systemPrompt ?? null)
     return {
       cwd: this.cwd,
-      mcpServers,
+      mcpServers: this.processRecord
+        ? withGroupMarker(mcpServers, this.processRecord.token)
+        : mcpServers,
       _meta: meta,
       ...(systemPrompt !== undefined &&
         supported && {
@@ -404,6 +513,16 @@ export class AcpSession extends EventEmitter<AcpSessionEvents> {
     if (!this.sessionId) throw new Error('No ACP session: call newSession or loadSession first')
     return this.sessionId
   }
+}
+
+// A CLI that trims the environment it gives MCP servers would drop the marker the adapter carries.
+// Codex takes its servers from CODEX_CONFIG instead, where launch.ts forwards the marker with env_vars.
+function withGroupMarker(servers: McpServer[], token: string): McpServer[] {
+  return servers.map((server) =>
+    'command' in server && !server.env.some(({ name }) => name === AGENT_GROUP_MARKER)
+      ? { ...server, env: [...server.env, { name: AGENT_GROUP_MARKER, value: token }] }
+      : server
+  )
 }
 
 export function requestErrorReason(error: RequestError): string {

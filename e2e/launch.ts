@@ -45,6 +45,8 @@ export async function launchApp(
     args: ['.'],
     env: {
       ...process.env,
+      // Gates the CLI updater off; see src/main/index.ts.
+      MOLY_AGENT_COMMAND: fakeAgentCommand(),
       ...env,
       ...makeTestHome(isolatedHome(env.MOLY_USER_DATA), hostPlatform),
       MOLY_TEST_HIDDEN: '1',
@@ -93,7 +95,6 @@ export async function launch(
   const app = await launchApp({
     MOLY_USER_DATA: join(dir, 'user-data'),
     MOLY_WORKTREE_ROOT: join(dir, 'worktrees'),
-    MOLY_AGENT_COMMAND: fakeAgentCommand(),
     FAKE_AGENT_HOLD_INIT: hold,
     ...(seededEnv ?? {})
   })
@@ -123,13 +124,37 @@ export async function quitCopy(app: ElectronApplication): Promise<void> {
   await app.close()
 }
 
+// Ends a copy whose Moly has already shut down and saved its state, leaving its folder for the next
+// launch. Electron can wait on its helpers past any test wait, so the copy's process group is killed
+// once Moly logs a clean exit line, or once the wait for that line fails. The close event says the
+// process is gone, and its lock on the profile with it. On Windows there is no group to kill, so
+// there Electron ends by itself.
+export async function exitCopy({
+  app,
+  pid,
+  dir
+}: Pick<Launched, 'app' | 'pid' | 'dir'>): Promise<void> {
+  const userData = join(dir, 'user-data')
+  const cleanExits = (): number => exitLines(userData, `${processExitLine} 0`)
+  const before = cleanExits()
+  const closed = app.waitForEvent('close', { timeout: 0 })
+  await app.evaluate(({ app }) => {
+    setImmediate(() => app.exit(0))
+  })
+  try {
+    await expect.poll(cleanExits, { timeout: 30_000 }).toBeGreaterThan(before)
+  } finally {
+    killGroup(pid)
+    await closed
+  }
+}
+
 // On a busy machine Electron's GPU and network helpers take many seconds to stop after Moly's
 // process has exited, and app.close() waits for them. Moly's exit line is the end of the app, so
-// the copy's process group is killed then. Only for the last copy: its folder is deleted next, so
-// nothing Chromium still writes there is read again. A copy the test already quit or ended has
-// written its last exit line, so its group is killed at once; one ended with app.exit() skipped
-// Moly's own shutdown, so a CLI it started, such as the sign-in check, may still be writing into the
-// folder's home. On Windows Playwright does not start the copy as a group leader, so there it still
+// the copy's process group is killed then. A copy the test already quit or ended has written its
+// last exit line, so its group is killed at once; one ended with app.exit() skipped Moly's own
+// shutdown, so a CLI it started, such as the sign-in check, may still be writing into the folder's
+// home. On Windows Playwright does not start the copy as a group leader, so there it still
 // waits for app.close().
 async function quitLastCopy(
   app: ElectronApplication,
@@ -149,7 +174,7 @@ async function quitLastCopy(
       .toBe(true)
   }
   const ended = exited ? pid !== undefined && processGone(pid) : !closed
-  if (ended && pid !== undefined && hostPlatform !== 'windows') killGroup(pid)
+  if (ended) killGroup(pid)
   await closing
 }
 
@@ -165,15 +190,16 @@ function processGone(pid: number): boolean {
   }
 }
 
-function exitLines(userData: string): number {
+function exitLines(userData: string, text = processExitLine): number {
   return readExitLog(userData)
     .split('\n')
-    .filter((line) => line.includes(processExitLine)).length
+    .filter((line) => line.includes(text)).length
 }
 
 // A group already gone answers ESRCH; on macOS a group whose only member is Moly's exited process,
 // not yet reaped by Playwright, answers EPERM. Either way nothing is left to stop.
-function killGroup(pid: number): void {
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined || hostPlatform === 'windows') return
   try {
     process.kill(-pid, 'SIGKILL')
   } catch (error) {
@@ -280,7 +306,9 @@ export async function waitForAgentStart(
 // A session shows running from the moment its prompt is queued for the agent, but a quit before the
 // agent replies puts that prompt back in the queue to be sent again. A test that quits mid-turn
 // starts watching before the prompt goes out and waits for the reply first.
-export async function watchReplies(page: Page): Promise<(sessionId: string) => Promise<void>> {
+export async function watchReplies(
+  page: Page
+): Promise<(sessionId: string, wait?: { timeout: number }) => Promise<void>> {
   await page.evaluate(() => {
     const replied = new Set<string>()
     Object.assign(window, { repliedSessions: replied })
@@ -288,13 +316,15 @@ export async function watchReplies(page: Page): Promise<(sessionId: string) => P
       if (event.type === 'chat' && event.item.kind === 'agent') replied.add(event.sessionId)
     })
   })
-  return async (sessionId) => {
+  return async (sessionId, wait) => {
     await expect
-      .poll(() =>
-        page.evaluate(
-          (id) => (window as unknown as { repliedSessions: Set<string> }).repliedSessions.has(id),
-          sessionId
-        )
+      .poll(
+        () =>
+          page.evaluate(
+            (id) => (window as unknown as { repliedSessions: Set<string> }).repliedSessions.has(id),
+            sessionId
+          ),
+        wait
       )
       .toBe(true)
   }
@@ -407,3 +437,11 @@ export const scrollsSideways = (panel: Locator): Promise<boolean> =>
     const body = element.lastElementChild
     return body !== null && body.scrollWidth > body.clientWidth
   })
+
+export async function boxOf(
+  locator: Locator
+): Promise<NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>> {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('The element is not on screen')
+  return box
+}

@@ -1,4 +1,3 @@
-import { InstalledVersion } from './components/InstalledVersion'
 import { isChatTextAction } from '../../shared/chat-text-size'
 import { t } from './strings/t'
 import { openPalette } from './store'
@@ -24,12 +23,15 @@ import { ChatView } from './components/ChatView'
 import { ErrorBanner } from './components/ErrorBanner'
 import { NewTaskDialog } from './components/NewTaskDialog'
 import { OrchestratorPage } from './components/OrchestratorPage'
+import { StarQuestion } from './components/StarQuestion'
 import { TaskStrip } from './components/TaskStrip'
+import { LostWorkTools } from './components/LostWorkTools'
 import { SettingsPanel } from './components/SettingsPanel'
 import { SettingsSidebar } from './components/settings/SettingsSidebar'
 import { SkillsScreen } from './components/skills/SkillsScreen'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
+import { UpdateCard } from './components/UpdateCard'
 import { sidebarColumn } from './rail-width'
 import { hasSkillFlow } from './skill-flow-item'
 import { dialogOpen, isTextEntry } from './dom'
@@ -148,7 +150,6 @@ function AppView(): React.JSX.Element {
   const rail = railShown(state, settingsView)
   const notices = (
     <>
-      <InstalledVersion />
       <QuitOfferBar state={state} />
       <ResumeNotice />
       <LidNotice />
@@ -215,6 +216,7 @@ function AppView(): React.JSX.Element {
               <div className="relative flex min-h-0 min-w-0 flex-1">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                   {task?.builderSessionId && <TaskStrip task={task} />}
+                  {selected && !(hasFlow && skillFlowShown) && <LostWorkTools session={selected} />}
                   <ChatView key={selectedSessionId} state={state} sessionId={selectedSessionId} />
                 </div>
                 {selected && hasFlow && skillFlowShown ? (
@@ -250,6 +252,8 @@ function AppView(): React.JSX.Element {
           </main>
         </>
       )}
+      <UpdateCard state={state} />
+      <StarQuestion accounts={state.githubAccounts} />
       {newProject && <NewProjectDialog state={state} {...newProject} />}
       {paletteOpen && <CommandPalette state={state} />}
       {switcherView?.shown && (

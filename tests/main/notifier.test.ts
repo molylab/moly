@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,6 +40,7 @@ beforeEach(() => {
       name: 'Repo',
       slug: 'repo',
       repoPath: root,
+      secrets: [],
       overrides: {}
     })
     state.tasks.push({
@@ -61,6 +63,7 @@ beforeEach(() => {
   notifier = new Notifier({ store, show, setBadge, isFocused: () => focused })
   vi.stubEnv('MOLY_AGENT_COMMAND', fakeAgentCommand())
   manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     images: new PromptImageStash(join(root, 'prompt-images')),
     isOnline: () => true,
@@ -72,7 +75,7 @@ beforeEach(() => {
     pathValue: async () => process.env['PATH'] ?? '',
     gitEnv: async () => ({ ...process.env }),
     launchDeps: {
-      configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] }),
+      readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] }),
       hasRemote: async () => true,
       worktreeGitDirs: async () => null,
       repoBaseRef: async () => 'refs/heads/main'
@@ -330,7 +333,7 @@ it('summarizes the agent reply rather than later thoughts or technical steps', (
     state.sessions.push(sessionOf('one', { taskId: 'task' }))
   })
   const transcript = new Transcript(() => {})
-  transcript.openTurn([{ type: 'text', text: 'Fix notes' }])
+  transcript.openTurn(randomUUID(), [{ type: 'text', text: 'Fix notes' }])
   transcript.apply({
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: 'I fixed saving. Notes now persist.' }
@@ -393,4 +396,27 @@ it('ignores retrying turn ends when collecting completion replies', () => {
   })
   notifier.observe({ type: 'session-status', sessionId: 'child', status: 'idle' })
   expect(show.mock.calls[0][0].body).toBe('Add notes')
+})
+
+it('does not call a session finished while its question still waits for an answer', () => {
+  store.update((state) => {
+    state.sessions.push(
+      sessionOf('task', {
+        id: 'asking',
+        pendingQuestion: {
+          restored: true,
+          kind: 'native',
+          multiple: false,
+          secret: false,
+          id: 'q',
+          question: 'File it?',
+          loading: false,
+          replies: []
+        }
+      })
+    )
+  })
+  notifier.observe({ type: 'session-status', sessionId: 'asking', status: 'running' })
+  notifier.observe({ type: 'session-status', sessionId: 'asking', status: 'idle' })
+  expect(show).not.toHaveBeenCalled()
 })

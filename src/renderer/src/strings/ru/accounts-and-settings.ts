@@ -97,6 +97,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     rowMenu: 'Действия: {account}',
     moveSessions: 'Перенести сессии',
     noSessionsToMove: 'Нет запущенных сессий для переноса',
+    openClaudeUsage: 'Открыть использование Claude',
     grokSpend: '{cost} за неделю',
     shortWindow: { fiveHour: '5 часов', weekly: 'Неделя' },
     noPercent: '—',
@@ -120,6 +121,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     hit: '{agent} исчерпал {window} лимит. Сброс: {time}.',
     estimated: ' (примерно)',
     window: { fiveHour: '5-часовой', weekly: 'недельный', usage: 'общий' },
+    modelWeeklyLimit: 'недельный {model}',
     continue: 'Продолжить сейчас',
     handoff: 'Передать другому агенту',
     handoffTo: 'Передать {agent}',
@@ -140,6 +142,9 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
       countdown: 'через {time}',
       back: '⏸ до {time}'
     },
+    model: { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' },
+    modelWeekly: '{model}: неделя',
+    tone: { room: 'Запас', near: 'Почти', full: 'Исчерпан' },
     frozenTag: {
       until: '❄ до {time}',
       plain: '❄ заморожен'
@@ -175,6 +180,27 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
       noOther: 'Нет другого аккаунта {vendor}, куда перенести сессии. Они остаются на этом.',
       moveFailed: 'Не удалось перенести все сессии: {message}'
     },
+    historyReadFailed:
+      'Не удалось прочитать сохранённую историю лимитов ({code}). Новые показания хранятся только до перезапуска Moly; сохранённый файл остаётся как есть.',
+    historyWriteFailed: 'Не удалось сохранить историю лимитов ({code}). Попробуем ещё раз.',
+    history: {
+      summary: {
+        one: '{account}: расход лимитов за последний {count} день. {lines}',
+        few: '{account}: расход лимитов за последние {count} дня. {lines}',
+        many: '{account}: расход лимитов за последние {count} дней. {lines}'
+      },
+      empty: {
+        one: 'За последний {count} день пока нет показаний.',
+        few: 'За последние {count} дня пока нет показаний.',
+        many: 'За последние {count} дней пока нет показаний.'
+      },
+      daysAgo: { one: '{count} день назад', few: '{count} дня назад', many: '{count} дней назад' },
+      line: '{label} {value}',
+      modelWeek: 'Неделя · {model}',
+      end: 'сейчас',
+      noValue: '–',
+      readFailed: 'Не удалось прочитать историю лимитов: {message}'
+    },
     short: { fiveHour: '5 ч', weekly: 'Неделя' },
     account: '{vendor} ({label})',
     pace: 'Прошло {percent}% окна',
@@ -188,9 +214,6 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
       '{label}: нужно войти заново. Промпт отправится снова, когда вход будет выполнен.',
     hitContinue: '{agent} исчерпал {window} лимит. Продолжит в {time}.',
     hitReset: '{agent} исчерпал {window} лимит. Сброс в {time}.',
-    fiveHour: '5-часовой',
-    weekly: 'недельный',
-    usage: 'общий',
     resetNotice: 'Лимит сброшен, продолжаем.',
     resumed: '{agent} продолжает после сброса лимита'
   },
@@ -228,11 +251,19 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     noTarget:
       '{agent} не может работать в этом пространстве. Сначала добавьте аккаунт {agent} в настройках пространства.',
     summaryUnfinished: 'Ход со сводкой для передачи не завершился',
-    stoppedAgent: 'Агент не остановился, поэтому Moly Lab остановил его процесс.',
+    stoppedAgent: 'Агент не остановился, поэтому Moly остановила его процесс.',
     stopFailed:
       'Не удалось остановить текущую работу: {message}. Переключение подождёт, пока она закончится.',
     workingTitle: 'Эта сессия работает',
-    workingQuestion: 'Остановить текущую работу и продолжить на {label}?'
+    workingQuestion: 'Остановить текущую работу и продолжить на {label}?',
+    notSwitched: {
+      autoOff: 'Не переключено: автоматическое переключение выключено (Настройки).',
+      noOther: 'Не переключено: в этом пространстве нет другого аккаунта {agent}.',
+      allExhausted: 'Не переключено: остальные аккаунты {agent} тоже упёрлись в лимит.',
+      frozen: 'Не переключено: аккаунт {agent} с запасом заморожен.',
+      needSignIn: 'Не переключено: в аккаунт {agent} с запасом нужно войти заново (Аккаунты).',
+      failedRecently: 'Не переключено: переключение на другой аккаунт {agent} не удалось.'
+    }
   },
   identity: {
     title: 'Профиль',
@@ -330,6 +361,21 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     idleReaperHelp:
       'Агенты останавливаются после простоя, чтобы освободить память. Их чаты остаются доступны, а при открытии агенты подключаются снова.',
     idleReaperInvalid: 'Введите целое число минут больше нуля.',
+    keepAgentsUpdated: 'Держать Claude Code и Codex в актуальной версии',
+    keepAgentsUpdatedHelp:
+      'Moly проверяет версии раз в день. Если включено, она ещё и сама обновляет CLI, пока ни одна её сессия не работает. В остальных случаях обновление предлагает карточка справа внизу: работающие сессии перезапустятся на новой версии и продолжат.',
+    cliUpdates: {
+      versions: 'Установлена: {installed} · Последняя: {latest}',
+      notFound: 'не найдена',
+      unreadable: 'версию не удалось прочитать',
+      notChecked: 'ещё не проверена',
+      notReported: 'установщик не сообщает',
+      checking: 'Проверка…',
+      updated: 'Обновлено: {time}',
+      neverUpdated: 'Moly её ещё не обновляла',
+      failed: 'Не удалось обновить: {reason}',
+      checkNow: 'Проверить сейчас'
+    },
     tasksOnThisMac: 'Задач одновременно на этом Mac',
     machineStatus: {
       one: 'Этот Mac: {cores} ядро, {memoryGB} ГБ · сейчас занят на {busyPct}%',
@@ -372,7 +418,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     off: 'Никогда',
     awakeHelp: 'Не даёт засыпать при простое. Что делает закрытая крышка, задаётся ниже.',
     macSleepPermissionPrompt:
-      'Moly Lab хочет изменить, может ли она отключать и включать сон Mac, пока работают агенты.',
+      'Moly хочет изменить, может ли она отключать и включать сон Mac, пока работают агенты.',
     lid: {
       title: 'С закрытой крышкой',
       menuNote:
@@ -435,7 +481,33 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     summaryLanguageHelp:
       'На этом языке пишутся сводки целей, заметки «готово» и ответы оркестратора.',
     about: 'О программе',
-    build: 'Moly Lab {version} · сборка {builtAt}',
+    build: 'Moly {version} · сборка {builtAt}',
+    updatesFromReleases: 'Обновления приходят из релизов Moly на GitHub.',
+    releaseUpdate: {
+      checkNow: 'Проверить сейчас',
+      checking: 'Проверяю обновления…',
+      upToDate: 'У вас последняя версия Moly.',
+      downloading: 'Скачиваю Moly {version}…',
+      downloaded: 'Moly {version} скачана.',
+      checkFailed: 'Не удалось проверить обновления: {reason}',
+      downloadFailed: 'Не удалось скачать Moly {version}: {reason}',
+      installFailed: 'Не удалось установить Moly {version}: {reason}',
+      log: 'Moly не удалось проверить, скачать или установить релиз: {detail}',
+      reason: {
+        badAnswer: 'сервер обновлений ответил не так, как ожидалось.',
+        unexpected: 'непредвиденная ошибка ({code}).',
+        unreachable: 'сервер обновлений недоступен ({code}).',
+        noFile: 'в последнем релизе нет файла обновления для этой системы.',
+        damaged: 'скачанный файл повреждён.',
+        foreignSignature: 'скачанный файл подписан не издателем Moly.',
+        signatureUnread: 'не удалось проверить подпись скачанного файла.',
+        systemRefused: 'macOS не приняла обновление. {detail}',
+        systemSilent: 'macOS не ответила вовремя.',
+        notFinished: 'установка не завершилась.',
+        installerNotStarted: 'не удалось запустить установщик ({code}).',
+        notThisComputer: 'MOLY_UPDATE_FEED должен быть http-адресом с портом на этом компьютере.'
+      }
+    },
     changelog: 'Список изменений',
     help: 'Справка',
     accounts: 'Аккаунты',
@@ -459,9 +531,10 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
       many: '{count} MCP-серверам не хватает секрета'
     },
     version: 'v{version}',
-    aboutVersion: 'О Moly Lab {version}',
+    aboutVersion: 'О Moly {version}',
     cliMissing: 'не установлен',
-    openChangelog: 'Открыть'
+    openChangelog: 'Открыть',
+    changeGroups: { new: 'Новое', improved: 'Улучшено', fixed: 'Исправлено' }
   },
   accounts: {
     lead: 'При добавлении аккаунта в браузере открывается официальная страница входа.',
@@ -485,7 +558,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     waiting: 'Завершите вход в браузере.',
     sameEmail: 'Та же почта, что у {label}, — добавлен как отдельный профиль',
     remove: 'Удалить',
-    removeConfirm: 'Убирает аккаунт из Moly Lab и удаляет его папку.',
+    removeConfirm: 'Убирает аккаунт из Moly и удаляет его папку.',
     codeCopied: 'Код скопирован. Вставьте его на открывшейся странице GitHub.',
     copyCode: 'Скопировать код',
     openGithub: 'Открыть GitHub',
@@ -517,7 +590,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
   },
   isolation: {
     launcherPathUnsupported:
-      'Moly Lab не может записать защиту команд: командные файлы Windows не могут содержать путь {path}. Установите Moly Lab на тот же диск, что и папка пользователя, в папку, путь к которой содержит только латинские буквы, цифры, пробелы и обычные знаки препинания и не содержит кавычек.',
+      'Moly не может записать защиту команд: командные файлы Windows не могут содержать путь {path}. Установите Moly на тот же диск, что и папка пользователя, в папку, путь к которой содержит только латинские буквы, цифры, пробелы и обычные знаки препинания и не содержит кавычек.',
     installFailed: 'Не удалось установить защиту сессии: {message}'
   },
   config: {
@@ -556,8 +629,8 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
   strict: {
     linkInvalid: 'Введите путь внутри домашней папки, например .nvm или .config/mise',
     folderUnreadable:
-      'Moly Lab не может прочитать {path}, поэтому не может проверить его на ссылки в личные папки',
-    linkMolylab: 'Собственная папка Moly Lab в строгом режиме никогда не подключается',
+      'Moly не может прочитать {path}, поэтому не может проверить его на ссылки в личные папки',
+    linkMolylab: 'Собственная папка Moly в строгом режиме никогда не подключается',
     linkLibrary: 'Подключите папку внутри Library, например Library/Keychains, а не саму Library',
     linkStartupFile: 'Файлы запуска оболочки в строгом режиме никогда не подключаются',
     homeImport:
@@ -566,7 +639,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
   },
   spaceAccounts: {
     title: 'Аккаунты',
-    lead: 'Сессии в этом пространстве используют только эти аккаунты и начинают с того, у которого больше всего запаса. Moly Lab блокирует обычные команды переключения аккаунтов, но агенты работают от вашего пользователя Mac, поэтому Moly Lab не может запретить им читать входы других пространств.',
+    lead: 'Сессии в этом пространстве используют только эти аккаунты и начинают с того, у которого больше всего запаса. Moly блокирует обычные команды переключения аккаунтов, но агенты работают от вашего пользователя Mac, поэтому Moly не может запретить им читать входы других пространств.',
     left: 'осталось {percent}%',
     notRead: 'ещё не прочитано',
     remove: 'Убрать {name} из этого пространства',
@@ -729,7 +802,7 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
       missing: 'не найдена',
       'never-shared': 'подключать запрещено',
       invalid: 'не разрешена',
-      loop: 'ведёт в папку Moly Lab'
+      loop: 'ведёт в папку Moly'
     },
     failed: 'Не удалось изменить изоляцию этого пространства. Попробуйте снова.',
     configTitle: 'Навыки, плагины и хуки',
@@ -750,5 +823,62 @@ export const accountsAndSettings: Pick<Translation<'ru'>, KeysOf<'accounts-and-s
     strictNotOnWindows:
       'Строгий режим (своя домашняя папка для агентов) на Windows пока недоступен: он собирается из файлов запуска оболочки macOS и ссылок. Аккаунты и входы всё равно разделены по пространствам.',
     strictTurnOff: 'Выключить'
+  },
+  projectSecrets: {
+    badName:
+      'Имя секрета состоит из латинских букв, цифр и подчёркиваний, до 128 знаков, и не начинается с цифры.',
+    reservedName:
+      'Moly задаёт или защищает {name} в каждой сессии, поэтому это не может быть именем секрета. Выберите другое имя.',
+    nameTaken: 'В проекте уже есть секрет {name}. Чтобы изменить значение, используйте это имя.',
+    emptyValue: 'Введите значение секрета.',
+    multilineValue:
+      'Значение секрета должно быть одной строкой, без переносов строк и нулевых символов.',
+    longValue: 'Значение секрета длиннее, чем вмещает переменная окружения.',
+    unknown: 'В проекте нет секрета {name}.',
+    saveFailed: 'Не удалось сохранить секрет {name}: {reason}',
+    removeFailed: 'Не удалось удалить секрет {name}: {reason}. Он остаётся в проекте.',
+    requestMissing: 'Этот запрос секрета больше не ждёт ответа.',
+    notAsked: 'В этом запросе не было {name}.',
+    valueRefused: '{name}: {reason}',
+    card: {
+      wants: {
+        one: '{agent} просит {count} секрет',
+        few: '{agent} просит {count} секрета',
+        many: '{agent} просит {count} секретов'
+      },
+      waiting: { one: 'Ждёт значение', few: 'Ждёт значения', many: 'Ждёт значения' },
+      show: 'Показать {name}',
+      decline: 'Отклонить',
+      keep: 'Каждое значение — одна строка, до {max} знаков. Агент узнает имя и то, сохранено ли значение, но не само значение.',
+      saved: {
+        one: '{names}: сохранено. Новые сессии в этом проекте получат его; перезапустите эту сессию, чтобы передать его агенту.',
+        few: '{names}: сохранены. Новые сессии в этом проекте получат их; перезапустите эту сессию, чтобы передать их агенту.',
+        many: '{names}: сохранены. Новые сессии в этом проекте получат их; перезапустите эту сессию, чтобы передать их агенту.'
+      },
+      declined: 'Отклонено. Агенту сказали «нет» для {names}, и он продолжает без них.',
+      failed: 'Не удалось ответить на этот запрос секрета.'
+    },
+    title: 'Секреты',
+    lead: 'Значения хранятся в вашем Keychain. Каждая новая сессия в этом проекте получает каждое из них как переменную окружения с этим именем. Moly никогда не показывает значение, а агентам его не отдают в результатах инструментов.',
+    empty:
+      'Секретов пока нет. Добавьте один, чтобы его получала каждая новая сессия в этом проекте.',
+    add: 'Добавить секрет',
+    test: 'Проверить',
+    testing: 'Проверка…',
+    notTested: 'Не проверено',
+    tested: 'Проверено только что. Значения проверяются, но не показываются.',
+    name: 'Имя',
+    value: 'Значение',
+    valueHint: 'Одна строка, до {max} знаков. Сохраняется один раз и больше не показывается.',
+    newValueFor: 'Новое значение для {name}',
+    replace: 'Заменить',
+    replaceName: 'Заменить {name}',
+    setValue: 'Задать значение',
+    setValueFor: 'Задать значение для {name}',
+    removeName: 'Удалить {name}',
+    removeAsk: 'Удалить {name}? Новые сессии его не получат.',
+    restart: 'Запущенные сессии сохранят прежний набор до перезапуска.',
+    save: 'Сохранить',
+    testFailed: 'Не удалось проверить секреты: {reason}'
   }
 }

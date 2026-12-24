@@ -3,6 +3,7 @@ import { copyFile, open, readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import { build, Platform } from 'electron-builder'
+import { checkBundledDependencies } from './bundle-dependencies.mjs'
 import {
   APP_ROOT,
   EXECUTABLE,
@@ -13,13 +14,23 @@ import {
   fuseState,
   isMachO
 } from './windows-bundle.mjs'
+import { esignerConfig, esignerSetup } from './windows-sign.mjs'
 
 const CHECKSUMS = join('dist', 'SHA256SUMS')
 const BUILD_IDENTITY = join('dist', 'build.json')
 
+const signing = process.argv.includes('--sign')
+  ? await step('check the eSigner setup', async () => esignerSetup(process.env))
+  : null
+
 const installer = await step('package the Windows installer', async () => {
-  // No arch or target here: both come from build.win in package.json.
-  const artifacts = await build({ targets: Platform.WINDOWS.createTarget(), publish: 'never' })
+  // No arch or target here: both come from build.win in package.json, which the signing config
+  // is merged into.
+  const artifacts = await build({
+    targets: Platform.WINDOWS.createTarget(),
+    publish: 'never',
+    config: signing ? esignerConfig(signing) : undefined
+  })
   const exe = artifacts.find((path) => path.endsWith('.exe'))
   if (!exe) throw new Error(`electron-builder made no .exe, only: ${artifacts.join(', ')}`)
   return exe
@@ -35,6 +46,10 @@ await step('check the unpacked app', async () => {
   const problems = bundleProblems(files, machOFiles, fuseState(wire[FuseV1Options.RunAsNode]))
   if (problems.length > 0) throw new Error(problems.map((problem) => `\n  ${problem}`).join(''))
 })
+
+await step('check the packed dependencies', () =>
+  checkBundledDependencies(join(UNPACKED_DIR, APP_ROOT))
+)
 
 await step('write the checksum and build identity', async () => {
   await writeFile(CHECKSUMS, checksumLine(await fileSha256(installer), basename(installer)))

@@ -51,9 +51,10 @@ import { parseClaudeRateLimit } from '../limits/live-event'
 import { Transcript } from '../agents/transcript'
 
 export interface SelfCheckContext {
-  onSpawn?: StartOptions['onSpawn']
+  onRecord?: StartOptions['onRecord']
   onStopped?: StartOptions['onStopped']
   pathValue: string
+  nodeRunner: string
   state: () => AppState
   signal?: AbortSignal
   tmpRoot: string
@@ -100,7 +101,8 @@ type OpenSession = (
   setup?: (cwd: string) => Promise<SessionSetup>
 ) => Promise<LiveSession>
 
-const molyMeta = (plugins: PluginOverlay): AcpMeta => claudeSessionMeta(claudeOptions(plugins))
+const molyMeta = (plugins: PluginOverlay): AcpMeta =>
+  claudeSessionMeta(claudeOptions(plugins, { precompute: true }))
 
 const withMeta = (meta: AcpMeta) => async (): Promise<SessionSetup> => ({ meta })
 
@@ -177,7 +179,7 @@ async function withCli(
       cwd,
       [
         '-c',
-        'user.name=Moly Lab',
+        'user.name=Moly',
         '-c',
         'user.email=selfcheck@users.noreply.github.com',
         '-c',
@@ -194,11 +196,12 @@ async function withCli(
     const { meta, baseEnv, mcpServers } = (await setup?.(cwd)) ?? {}
     assertActive()
     const acp = await AcpSession.spawn({
-      onSpawn: ctx.onSpawn,
+      onRecord: ctx.onRecord,
       onStopped: ctx.onStopped,
       kind: agent,
       cwd,
       pathValue: ctx.pathValue,
+      nodeRunner: ctx.nodeRunner,
       baseEnv,
       onPermission: allowWhenPossible
     })
@@ -284,6 +287,7 @@ async function spaceLaunch(
     name: 'selfcheck',
     slug: 'selfcheck',
     repoPath: cwd,
+    secrets: [],
     overrides: {}
   })
   draft.tasks.push({
@@ -315,6 +319,7 @@ async function spaceLaunch(
     pausedUntil: null,
     limitHit: null,
     signInWait: null,
+    failedTurn: null,
     name: 'selfcheck',
     nameSetByHand: true,
     autoTitled: true,

@@ -29,6 +29,8 @@ import { MAX_EDIT_TEXT, STYLE_PROPERTIES, type StyleEdit } from '../shared/direc
 import { TOKEN_CATEGORIES, type ThemeToken } from '../shared/theme'
 import { DEVICE_IDS } from '../shared/preview-device'
 import { isPositiveInteger } from '../shared/numbers'
+import { RESTORE_POINTS } from '../shared/checkpoint'
+import { STAR_SCENES } from '../shared/star-scenes'
 import { SCHEDULE_TIME, validDays } from '../shared/schedule-time'
 import { validLevels, type Level, type Run, type WhoBuilds } from '../shared/orchestrator/builders'
 import type { PlanEdit } from '../shared/orchestrator/plan'
@@ -45,6 +47,7 @@ import {
   type QuietHours
 } from '../shared/orchestrator/state'
 import {
+  UPDATABLE_AGENTS,
   AGENT_KINDS,
   SKILL_AGENT_ACCESS,
   SKILL_UPDATE_MODES,
@@ -103,6 +106,11 @@ import { t } from '../renderer/src/strings/t'
 import { decodeImage } from './agents/prompt-images'
 import { MAX_IMAGES, messageImagesFit } from '../shared/prompt-images'
 import { isRecord } from '../shared/record'
+import {
+  MAX_REQUESTED_SECRETS,
+  MAX_SECRET_NAME_CHARS,
+  MAX_SECRET_VALUE_CHARS
+} from '../shared/project-secret-limits'
 import { validateStrictLink } from './strict/strict-home'
 import { APP_LANGUAGE_SETTINGS } from '../shared/app-language'
 import { SUMMARY_LANGUAGES } from '../shared/summary-language'
@@ -194,11 +202,13 @@ const higgsfieldMedia: Check<HiggsfieldMedia> = (value, name) => {
   return isHiggsfieldMedia(fields) ? fields : invalid(name)
 }
 const agent = oneOf(AGENT_KINDS)
+const updatableAgent = oneOf(UPDATABLE_AGENTS)
 const configVendor = oneOf(CONFIG_VENDORS)
 const accountKind = oneOf<AccountKind>([...AGENT_KINDS, 'github'])
 const policy = oneOf(PERMISSION_POLICIES)
 const handOverWay = oneOf(HAND_OVER_WAYS)
 const goalMove = oneOf(GOAL_MOVES)
+const restorePoint = oneOf(RESTORE_POINTS)
 const batchInput: Check<BatchInput> = (value, name) => {
   const pins = exactRecord(value, name, ['pins']).pins
   if (!Array.isArray(pins) || pins.length > MAX_PINS) return invalid(`${name}.pins`)
@@ -481,6 +491,7 @@ const SETTINGS: { [K in GeneralSetting]: Check<Exclude<SettingsPatch[K], undefin
   language: oneOf(APP_LANGUAGE_SETTINGS),
   mergePolicy: oneOf(MERGE_POLICIES),
   newSessionSkillFlowId: nullableId,
+  keepAgentsUpdated: flag,
   strictHomeLinks: (value, name) => {
     const links = nonEmptyTexts(value, name)
     for (const link of links) {
@@ -804,6 +815,16 @@ const stringRecord: Check<Record<string, string>> = (value, name) => {
   if (!isRecord(value)) return invalid(name)
   return Object.fromEntries(Object.entries(value).map(([key, value]) => [key, text(value, name)]))
 }
+// A bad entry is reported by its name, never by its value.
+const secretValues: Check<Record<string, string>> = (value, name) => {
+  if (!isRecord(value) || Object.keys(value).length > MAX_REQUESTED_SECRETS) return invalid(name)
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      boundedText(MAX_SECRET_NAME_CHARS)(key, name),
+      boundedText(MAX_SECRET_VALUE_CHARS)(item, `${name}.${key}`)
+    ])
+  )
+}
 const mcpInput: Check<Parameters<MolyApi['saveMcpServer']>[0]> = (value, name) => {
   const input = exactRecord(value, name, ['server', 'secrets'])
   const secrets =
@@ -1084,11 +1105,35 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['sessionId', id],
     ['itemId', id]
   ],
+  runWorkStepAgain: [
+    ['sessionId', id],
+    ['itemId', id],
+    ['step', id]
+  ],
+  skipWorkStep: [
+    ['sessionId', id],
+    ['itemId', id],
+    ['step', id]
+  ],
+  unskipWorkStep: [
+    ['sessionId', id],
+    ['itemId', id],
+    ['step', id]
+  ],
+  closeWorkItem: [
+    ['sessionId', id],
+    ['itemId', id]
+  ],
+  reopenWorkItem: [
+    ['sessionId', id],
+    ['itemId', id]
+  ],
   editSkillFlow: [
     ['sessionId', id],
     ['skills', skillTexts]
   ],
   turnOffSkillFlow: [['sessionId', id]],
+  restoreWorkTools: [['sessionId', id]],
   checkUncheckedChanges: [['sessionId', id]],
   navigatePreview: [
     ['sessionId', id],
@@ -1108,6 +1153,22 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   updateSpaceIdentity: [
     ['spaceId', id],
     ['identity', identity]
+  ],
+  // An invalid field is reported by name, never by value; the service says why a value is refused.
+  saveProjectSecret: [
+    ['projectId', id],
+    ['name', boundedText(MAX_SECRET_NAME_CHARS)],
+    ['value', boundedText(MAX_SECRET_VALUE_CHARS)]
+  ],
+  removeProjectSecret: [
+    ['projectId', id],
+    ['name', boundedText(MAX_SECRET_NAME_CHARS)]
+  ],
+  projectSecretStatus: [['projectId', id]],
+  readSecretRequests: [],
+  resolveSecretRequest: [
+    ['id', id],
+    ['values', nullable(secretValues)]
   ],
   updateProjectOverrides: [
     ['projectId', id],
@@ -1130,6 +1191,11 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   saveMcpServer: [['input', mcpInput]],
   removeMcpServer: [['serverId', id]],
   mcpSecretStatus: [['serverId', id]],
+  scanMcpImports: [],
+  importMcpServers: [
+    ['spaceId', id],
+    ['keys', ids]
+  ],
   assignMcpServer: [
     ['scope', scope],
     ['serverId', id],
@@ -1150,12 +1216,18 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   showDiagnostics: [['path', absolutePath]],
   goBackToPrevious: [],
   installedVersion: [],
-  readyUpdateTasks: [],
+  releaseUpdate: [],
+  checkReleaseUpdate: [],
+  readyUpdate: [],
+  retryMolyUpdate: [],
+  postponeMolyUpdate: [['offer', id]],
+  closeMolyUpdatedCard: [],
   setUnsentDraft: [['present', flag]],
   getState: [],
   getLimits: [],
   getTestProgress: [],
   refreshLimits: [['limitId', id]],
+  readLimitHistory: [['accountId', id]],
   hideWindow: [],
   putLidBack: [],
   sleepSwitchAllowed: [],
@@ -1168,6 +1240,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   ],
   renameSession: [
     ['sessionId', id],
+    ['name', text]
+  ],
+  renameProject: [
+    ['projectId', id],
     ['name', text]
   ],
   reorderSidebar: [
@@ -1378,6 +1454,8 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['way', handOverWay]
   ],
   askSessionToFix: [['sessionId', id]],
+  askToCommit: [['sessionId', id]],
+  stopLocalMergeFix: [['taskId', id]],
   saveLocalMergePatch: [['taskId', id]],
   openProjectFolder: [['projectId', id]],
   deletionPreview: [['target', deletionTarget]],
@@ -1385,6 +1463,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   createSession: [['input', newSession]],
   archiveSession: [['sessionId', id]],
   restoreSession: [['sessionId', id]],
+  forkSession: [
+    ['sessionId', id],
+    ['turnId', id]
+  ],
   clearPreviousSessions: [['taskId', id]],
   saveSchedule: [['input', scheduleInput]],
   removeSchedule: [['taskId', id]],
@@ -1427,6 +1509,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['sessionId', id],
     ['text', text],
     ['images', optional(promptImages)]
+  ],
+  retryFailedTurn: [
+    ['sessionId', id],
+    ['failedTurnId', id]
   ],
   controlGoal: [
     ['sessionId', id],
@@ -1477,6 +1563,12 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['requestId', id],
     ['optionId', nullableId]
   ],
+  denyWithReason: [
+    ['sessionId', id],
+    ['requestId', id],
+    ['text', text],
+    ['images', optional(promptImages)]
+  ],
   compact: [
     ['sessionId', id],
     [
@@ -1503,6 +1595,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   getOptions: [['sessionId', id]],
   getCliCheck: [],
   runSelfCheck: [],
+  getCliUpdates: [],
+  checkCliUpdates: [],
+  updateCli: [['agent', updatableAgent]],
+  postponeCliUpdate: [['agent', updatableAgent]],
   installCli: [['agent', agent]],
   rememberSelection: [['selection', rememberedSelection]],
   forgetOpenedChat: [['sessionId', id]],
@@ -1565,6 +1661,9 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['id', id]
   ],
   checkAccounts: [],
+  offerStar: [],
+  starShown: [['scene', oneOf(STAR_SCENES)]],
+  giveStar: [['accountId', id]],
   getPins: [['sessionId', id]],
   setFrontendOpen: [
     ['sessionId', id],
@@ -1592,9 +1691,23 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
     ['sessionId', id],
     ['input', batchInput]
   ],
-  revertFrontendTurn: [
+  revertAgentTurn: [
     ['taskId', id],
     ['turnId', id]
+  ],
+  previewRestore: [
+    ['taskId', id],
+    ['turnId', id],
+    ['point', restorePoint]
+  ],
+  restoreFiles: [
+    ['taskId', id],
+    ['turnId', id],
+    ['point', restorePoint]
+  ],
+  undoRestore: [
+    ['taskId', id],
+    ['restoreId', id]
   ],
   inspectPin: [
     ['sessionId', id],

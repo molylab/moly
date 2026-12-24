@@ -10,7 +10,7 @@ import { RECOVERY_STABLE_MS } from '../../src/main/agents/recovery-policy'
 import { MISSING_TOOL_RESULT } from '../../src/renderer/src/chat-thread'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { PreviewTokens } from '../../src/main/preview/cdp/preview-tokens'
-import { PERMISSION_POLICIES, type Ticket } from '../../src/shared/types'
+import { PERMISSION_POLICIES, type AnswerImages, type Ticket } from '../../src/shared/types'
 import { MODE_FOR_POLICY, CLAUDE_AUTO_FALLBACK_LINE } from '../../src/main/agents/adapters'
 import { taskPreamble } from '../../src/main/finish/merge-policy'
 import { stubAnimationFrames, runFrame } from '../fixtures/animation-frames'
@@ -28,7 +28,7 @@ import {
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ControlledAgent, promptText } from '../fixtures/controlled-agent'
 import { apply, select, useMoly } from '../../src/renderer/src/store'
 import type {
@@ -39,6 +39,7 @@ import type {
   MolyEvent,
   PermissionRequest,
   PromptImage,
+  ProviderRetry,
   Session,
   SessionIdentityView,
   SessionStatus,
@@ -154,7 +155,8 @@ function launchDeps(patch: Partial<LaunchDeps> = {}): Partial<LaunchDeps> {
   return {
     baseEnv: gitEnv,
     readSecret: async () => null,
-    configuredMcpNames: async () => ({ file: join(root, '.claude.json'), names: [] }),
+    readAccountConfig: async () => ({ file: join(root, '.claude.json'), names: [] }),
+    claudePrecomputeAllowed: async () => true,
     provision: async () => {},
     ...patch
   }
@@ -162,6 +164,7 @@ function launchDeps(patch: Partial<LaunchDeps> = {}): Partial<LaunchDeps> {
 
 function newManager(patch: Partial<SessionManagerDeps> = {}): SessionManager {
   const manager = new SessionManager({
+    nodeRunner: process.execPath,
     agentLogs: { target: async () => null, remove: async () => {} },
     store,
     images,
@@ -189,6 +192,7 @@ function accountsOf(manager: SessionManager): AccountService {
     copyText: () => {},
     store,
     emit,
+    forgetLimitHistory: () => {},
     pathValue: async () => '',
     isInUse: (id) => manager.isAccountInUse(id)
   })
@@ -313,6 +317,7 @@ beforeEach(async () => {
       name: 'repo',
       slug: 'repo',
       repoPath: repo,
+      secrets: [],
       overrides: {}
     })
   })
@@ -785,6 +790,107 @@ it('after setPolicy("ask") on a live session, a PERMISSION prompt emits permissi
   expect(lastAgentText(await manager.openSession(session.id))).toBe('reject')
 })
 
+async function heldDenial(
+  agent: 'claude' | 'codex' = 'claude'
+): Promise<{ manager: SessionManager; session: Session; requestId: string }> {
+  const manager = newManager()
+  const { session } = await manager.createTask({ projectId, title: 'Deny', agent })
+  await manager.setPolicy(session.id, 'ask')
+  const request = waitFor(
+    (event): event is Extract<MolyEvent, { type: 'permission-request' }> =>
+      event.type === 'permission-request'
+  )
+  await manager.sendPrompt(session.id, 'PERMISSION_HOLD')
+  return { manager, session, requestId: (await request).requestId }
+}
+
+it.each(['claude', 'codex'] as const)(
+  '%s reads a deny reason in the same turn as the denial',
+  async (agent) => {
+    const { manager, session, requestId } = await heldDenial(agent)
+    await expect(manager.denyWithReason(session.id, requestId, 'Not on main')).resolves.toEqual({
+      warning: undefined
+    })
+    expect(store.get().pendingPrompts.map(({ text }) => text)).toEqual(['PERMISSION_HOLD'])
+    const items = await manager.openSession(session.id)
+    const users = items.filter((item) => item.kind === 'user')
+    expect(users).toMatchObject([
+      { content: [{ text: 'PERMISSION_HOLD' }] },
+      { content: [{ text: 'Not on main' }] }
+    ])
+    expect(users[0].turnId).toBe(users[1].turnId)
+    expect(lastAgentText(items)).toBe('reject')
+    await manager.cancel(session.id)
+  }
+)
+
+it('a deny reason that fails to steer stays queued and comes back as a message', async () => {
+  const { manager, session, requestId } = await heldDenial()
+  vi.spyOn(AcpSession.prototype, 'ext').mockRejectedValueOnce(new Error('Transport'))
+  await expect(manager.denyWithReason(session.id, requestId, 'Not on main')).resolves.toEqual({
+    warning: undefined,
+    steerError: t('errors.steerFailed')
+  })
+  expect(events).toContainEqual({ type: 'permission-resolved', requestId, sessionId: session.id })
+  expect(store.get().pendingPrompts.map(({ text }) => text)).toEqual([
+    'PERMISSION_HOLD',
+    'Not on main'
+  ])
+  await manager.cancel(session.id)
+})
+
+it('a deny reason starting with /goal is not steered and stays queued', async () => {
+  const { manager, session, requestId } = await heldDenial()
+  const ext = vi.spyOn(AcpSession.prototype, 'ext')
+  await expect(manager.denyWithReason(session.id, requestId, '/goal stop')).resolves.toEqual({
+    warning: undefined
+  })
+  expect(ext).not.toHaveBeenCalledWith('_session/steering', expect.anything())
+  expect(store.get().pendingPrompts.map(({ text }) => text)).toEqual([
+    'PERMISSION_HOLD',
+    '/goal stop'
+  ])
+  await manager.cancel(session.id)
+})
+
+it('an agent that cannot steer keeps the deny reason queued', async () => {
+  vi.spyOn(ControlledAgent.prototype, 'initializeResponse', 'get').mockReturnValue({
+    agentCapabilities: { promptCapabilities: { image: false } }
+  })
+  const { manager, session, requestId } = await heldDenial()
+  const ext = vi.spyOn(AcpSession.prototype, 'ext')
+  await expect(manager.denyWithReason(session.id, requestId, 'Not on main')).resolves.toEqual({
+    warning: undefined
+  })
+  expect(ext).not.toHaveBeenCalled()
+  expect(store.get().pendingPrompts.map(({ text }) => text)).toEqual([
+    'PERMISSION_HOLD',
+    'Not on main'
+  ])
+  await manager.cancel(session.id)
+})
+
+it('a reason for a request already answered still reaches the agent', async () => {
+  const { manager, session, requestId } = await heldDenial()
+  await expect(manager.denyWithReason(session.id, 'answered', 'Later')).resolves.toEqual({
+    warning: undefined
+  })
+  expect(events).not.toContainEqual(expect.objectContaining({ type: 'permission-resolved' }))
+  expect(ControlledAgent.steered).toEqual([[{ type: 'text', text: 'Later' }]])
+  manager.respondPermission(requestId, null)
+  await manager.cancel(session.id)
+})
+
+it('a request is denied only from its own session', async () => {
+  const { manager, session, requestId } = await heldDenial()
+  const { session: other } = await manager.createSession(session.taskId, 'codex')
+  await expect(manager.denyWithReason(other.id, requestId, 'No')).rejects.toThrow(
+    t('errors.permissions.otherSession')
+  )
+  expect(events).not.toContainEqual(expect.objectContaining({ type: 'permission-resolved' }))
+  await manager.cancel(session.id)
+})
+
 it('setSpacePolicy changes the space and the sessions it already has', async () => {
   const manager = newManager()
   const { session } = await manager.createTask({ projectId, title: 'Space', agent: 'claude' })
@@ -1078,6 +1184,7 @@ it('claude sessions are created and loaded with refused inbound, no ListAgents a
       options: {
         settings: {
           autoContinueAtUsageLimit: false,
+          precomputeCompactionEnabled: true,
           crossSessionInbound: 'refuse',
           permissions: {
             blockWritesOutsideWorkingDirectories: true,
@@ -1263,6 +1370,128 @@ it('usage_update with a dollar cost keeps what the session spent, today and in t
     todayUsd: 2
   })
   latestAgent().release()
+})
+
+describe('a Codex retry', () => {
+  const retryUpdate = (acpSessionId: string | null, message = 'Reconnecting... 2/5'): void => {
+    latestAgent().emit('update', {
+      sessionId: acpSessionId ?? '',
+      update: {
+        sessionUpdate: 'session_info_update',
+        _meta: {
+          codex: { error: { message, codexErrorInfo: 'serverOverloaded', willRetry: true } }
+        }
+      }
+    })
+  }
+  const retryOf = (id: string): ProviderRetry | undefined =>
+    manager.getPendingAttention().liveActivities?.[id]?.retry
+  let manager: SessionManager
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('is recorded with its reason, attempt and first start, and kept in memory only', async () => {
+    manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Retry', agent: 'codex' })
+    await manager.sendPrompt(session.id, 'HOLD')
+    retryUpdate(session.acpSessionId)
+    const first = retryOf(session.id)
+    expect(first).toMatchObject({ kind: 'busy', attempt: 2, maxAttempts: 5 })
+    vi.setSystemTime(Date.now() + 5000)
+    retryUpdate(session.acpSessionId, 'Reconnecting... 3/5')
+    expect(retryOf(session.id)).toEqual({ ...first, attempt: 3 })
+    expect(JSON.stringify(store.get())).not.toContain('serverOverloaded')
+    latestAgent().release()
+  })
+
+  it.each(['agent_message_chunk', 'agent_thought_chunk', 'tool_call'] as const)(
+    'ends with the next root %s',
+    async (kind) => {
+      manager = newManager()
+      const { session } = await manager.createTask({ projectId, title: 'Retry', agent: 'codex' })
+      await manager.sendPrompt(session.id, 'HOLD')
+      retryUpdate(session.acpSessionId)
+      latestAgent().emit('update', {
+        sessionId: session.acpSessionId ?? '',
+        update:
+          kind === 'tool_call'
+            ? { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Run' }
+            : { sessionUpdate: kind, content: { type: 'text', text: 'hi' } }
+      })
+      expect(retryOf(session.id)).toBeUndefined()
+      latestAgent().release()
+    }
+  )
+
+  it('stays through a helper session and tool call updates, and is ignored once no turn runs', async () => {
+    manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Retry', agent: 'codex' })
+    retryUpdate(session.acpSessionId)
+    expect(retryOf(session.id)).toBeUndefined()
+    await manager.sendPrompt(session.id, 'HOLD')
+    retryUpdate(session.acpSessionId)
+    latestAgent().emit('update', {
+      sessionId: 'helper',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } }
+    })
+    latestAgent().emit('update', {
+      sessionId: session.acpSessionId ?? '',
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' }
+    })
+    expect(retryOf(session.id)).toBeDefined()
+    latestAgent().release()
+    await vi.waitFor(() => expect(store.get().sessions[0].status).toBe('idle'))
+    expect(retryOf(session.id)).toBeUndefined()
+  })
+
+  it('does not carry into a queued turn that follows, which starts its own wait', async () => {
+    manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Retry', agent: 'codex' })
+    await manager.sendPrompt(session.id, 'HOLD')
+    retryUpdate(session.acpSessionId)
+    const before = retryOf(session.id)
+    await manager.sendPrompt(session.id, 'HOLD')
+    latestAgent().release()
+    await vi.waitFor(() => expect(retryOf(session.id)).toBeUndefined())
+    vi.setSystemTime(Date.now() + 5000)
+    await vi.waitFor(() => expect(store.get().sessions[0].status).toBe('running'))
+    retryUpdate(session.acpSessionId)
+    expect(retryOf(session.id)?.since).not.toBe(before?.since)
+    latestAgent().release()
+  })
+})
+
+it('a Claude retry warning reaches the live state; an error-level failure does not', async () => {
+  const manager = newManager()
+  const { session } = await manager.createTask({ projectId, title: 'Retry', agent: 'claude' })
+  const failureUpdate = (severity: string, title: string): void => {
+    latestAgent().emit('update', {
+      sessionId: session.acpSessionId ?? '',
+      update: {
+        sessionUpdate: 'session_info_update',
+        _meta: {
+          jetbrains: {
+            air: { sessionFailure: { id: 'f', category: 'limit', severity, title, actions: [] } }
+          }
+        }
+      }
+    })
+  }
+  const retryOf = (): ProviderRetry | undefined =>
+    manager.getPendingAttention().liveActivities?.[session.id]?.retry
+  await manager.sendPrompt(session.id, 'HOLD')
+  failureUpdate('error', "You've hit your limit")
+  expect(retryOf()).toBeUndefined()
+  failureUpdate('warning', 'Retrying Claude, attempt 2 of 10.')
+  expect(retryOf()).toMatchObject({ kind: 'rate_limited', attempt: 2, maxAttempts: 10 })
+  latestAgent().release()
+  await vi.waitFor(() => expect(store.get().sessions[0].status).toBe('idle'))
+  expect(retryOf()).toBeUndefined()
 })
 
 it('a turn records its tokens, model and time next to the dollars, and a turn without tokens keeps the earlier ones', async () => {
@@ -1599,6 +1828,7 @@ it.each(['CRASH', 'ERROR'])(
 
     expect(lastAgentText(await manager.openSession(session.id))).toBe('echo: hi')
     expect(store.get().pendingPrompts).toEqual([])
+    expect(store.get().sessions[0].failedTurn).toBeNull()
     expect(statusesOf(session.id)).toEqual([
       'running',
       word === 'CRASH' ? 'queued' : 'error',
@@ -2407,6 +2637,107 @@ it('a child permission keeps its own ACP session', async () => {
   manager.respondPermission(request.requestId, 'allow')
   await idle
   expect(lastAgentText(await manager.openSession(session.id))).toBe('allow')
+})
+
+it.each(['completed', 'failed'] as const)(
+  'an agent-started %s compaction shows only its own closed step and leaves the idle chat as it was',
+  async (outcome) => {
+    const manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Idle', agent: 'claude' })
+    const ended: TurnEnd[] = []
+    manager.onTurnEnd((event) => {
+      ended.push(event)
+    })
+    const gate = ControlledAgent.hold('idle-compaction')
+    await promptUntilIdle(
+      manager,
+      session.id,
+      outcome === 'failed' ? 'IDLE_COMPACT failed' : 'IDLE_COMPACT'
+    )
+    await gate.reached.promise
+    const wait = { count: 1, signalled: true, reason: 'Pick a colour' }
+    store.update((draft) => {
+      draft.sessions[0].operatorWait = wait
+    })
+    const before = events.length
+    gate.release.resolve()
+    await vi.waitFor(() =>
+      expect(manager.transcriptSnapshot(session.id)).toContainEqual(
+        expect.objectContaining({ kind: 'tool', status: outcome })
+      )
+    )
+    await manager.transition(session.id, async () => {})
+    expect(ended).toHaveLength(1)
+    expect(statusesOf(session.id).slice(-1)).toEqual(['idle'])
+    expect(events.slice(before).some((event) => event.type === 'session-status')).toBe(false)
+    expect(store.get().sessions[0]).toMatchObject({
+      status: 'idle',
+      limitHit: null,
+      pausedUntil: null,
+      operatorWait: wait,
+      context: { used: outcome === 'completed' ? 30_000 : 1000, size: 200000 }
+    })
+    expect(useMoly.getState().errors[session.id]).toBeUndefined()
+    const items = manager.transcriptSnapshot(session.id)
+    const step = items.find((item) => item.kind === 'tool')
+    expect(items.slice(-2)).toEqual([
+      expect.objectContaining({ kind: 'tool', title: 'Compact conversation', status: outcome }),
+      { kind: 'turn-end', id: expect.any(String), turnId: step?.turnId, stopReason: 'end_turn' }
+    ])
+
+    await promptUntilIdle(manager, session.id, 'after compaction')
+    expect(ended).toHaveLength(2)
+    const reply = manager.transcriptSnapshot(session.id).findLast((item) => item.kind === 'agent')
+    expect(reply?.turnId).not.toBe(step?.turnId)
+    expect(lastAgentText(await manager.openSession(session.id))).toBe('echo: after compaction')
+  }
+)
+
+it('an agent-started compaction holds the idle reaper until it ends', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  store.update((draft) => {
+    draft.settings.idleReaperMinutes = 1
+  })
+  const manager = newManager()
+  const { session } = await manager.createTask({ projectId, title: 'Reap', agent: 'claude' })
+  const start = ControlledAgent.hold('idle-compaction')
+  const end = ControlledAgent.hold('idle-compaction-end')
+  await promptUntilIdle(manager, session.id, 'IDLE_COMPACT')
+  await start.reached.promise
+  start.release.resolve()
+  await end.reached.promise
+  const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(dispose).not.toHaveBeenCalled()
+
+  end.release.resolve()
+  await vi.waitFor(() =>
+    expect(manager.transcriptSnapshot(session.id)).toContainEqual(
+      expect.objectContaining({ kind: 'tool', status: 'completed' })
+    )
+  )
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(dispose).toHaveBeenCalledTimes(1)
+})
+
+it('a compaction lost with its agent no longer holds the idle reaper', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  store.update((draft) => {
+    draft.settings.idleReaperMinutes = 1
+  })
+  const manager = newManager()
+  const { session } = await manager.createTask({ projectId, title: 'Lost', agent: 'claude' })
+  const start = ControlledAgent.hold('idle-compaction')
+  const end = ControlledAgent.hold('idle-compaction-end')
+  await promptUntilIdle(manager, session.id, 'IDLE_COMPACT')
+  await start.reached.promise
+  start.release.resolve()
+  await end.reached.promise
+  latestAgent().emit('exit', 3, new Error('Exit'))
+  await promptUntilIdle(manager, session.id, 'after restart')
+  const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(dispose).toHaveBeenCalledTimes(1)
 })
 
 it('historical autonomous work in replay does not start a turn or mark the chat unread', async () => {
@@ -3220,7 +3551,7 @@ it('a blocked launch (MCP name collision) sets status "error" with its message a
   const manager = newManager({
     launchDeps: launchDeps({
       readSecret: async () => 'tok-1',
-      configuredMcpNames: async () => ({ file, names: ['linear'] })
+      readAccountConfig: async () => ({ file, names: ['linear'] })
     })
   })
   const { session } = await manager.createTask({ projectId, title: 'Blocked', agent: 'claude' })
@@ -3865,6 +4196,7 @@ it('a wake starts when idle and after a held turn; a pause holds it until a user
     draft.sessions[0].pausedUntil = '2099-01-01T00:00:00Z'
     draft.sessions[0].limitHit = {
       limitId: 'default:claude',
+      at: '2030-01-01T00:00:00.000Z',
       window: 'fiveHour',
       resetsAt: '2099-01-01T00:00:00Z',
       estimated: false,
@@ -4531,7 +4863,7 @@ it('a failed launch revokes its issued molylab credential', async () => {
   const manager = newManager({
     launchDeps: launchDeps({
       molylabMcp,
-      configuredMcpNames: async () => ({ file: '/cfg/.claude.json', names: ['molylab'] })
+      readAccountConfig: async () => ({ file: '/cfg/.claude.json', names: ['molylab'] })
     })
   })
   const { session } = await manager.createTask({ projectId, title: 'Failed MCP', agent: 'claude' })
@@ -4735,19 +5067,109 @@ it('deleting a prompt held back by a refused image sends the text behind it', as
   expect(await promptImageFiles()).toEqual([])
 })
 
-it('a model refusal consumes the prompt and says the images were not kept', async () => {
+it('a turn the agent never received keeps its prompt and images for Resend', async () => {
   const { manager, id } = await imageSession()
   const failed = status(id, 'error')
   await manager.sendPrompt(id, 'ERROR', [png])
   await failed
+  expect(store.get().pendingPrompts).toEqual([
+    expect.objectContaining({ text: 'ERROR', status: 'failed', images: [expect.any(Object)] })
+  ])
+  expect(store.get().sessions[0].failedTurn).toEqual({ id: expect.any(String), action: 'resend' })
+  expect(await promptImageFiles()).toHaveLength(1)
+})
+
+it('a turn the agent received and then failed offers Continue and drops its prompt', async () => {
+  const { manager, id } = await imageSession()
+  const failed = status(id, 'error')
+  await manager.sendPrompt(id, 'REPLY_ERROR', [png])
+  await failed
+  expect(store.get().pendingPrompts).toEqual([])
+  expect(store.get().sessions[0].failedTurn).toEqual({
+    id: expect.any(String),
+    action: 'continue'
+  })
+  expect(await promptImageFiles()).toEqual([])
+})
+
+it('a new prompt clears the failed turn and its kept prompt', async () => {
+  const { manager, id } = await imageSession()
+  const failed = status(id, 'error')
+  await manager.sendPrompt(id, 'ERROR', [png])
+  await failed
+  const idle = status(id, 'idle')
+  await manager.sendPrompt(id, 'next')
+  await idle
+  expect(store.get().sessions[0].failedTurn).toBeNull()
   expect(store.get().pendingPrompts).toEqual([])
   expect(await promptImageFiles()).toEqual([])
-  expect(manager.transcriptSnapshot(id)).toContainEqual(
-    expect.objectContaining({
-      kind: 'notice',
-      text: t('images.notKept')
-    })
-  )
+})
+
+it('a double click on Resend sends the kept prompt and its images again, once', async () => {
+  const { manager, id } = await imageSession()
+  const failed = status(id, 'error')
+  await manager.sendPrompt(id, 'ERROR', [png])
+  await failed
+  const [first] = ControlledAgent.sent
+  const failedTurnId = store.get().sessions[0].failedTurn?.id ?? ''
+  const failedAgain = status(id, 'error')
+  const [one, two] = await Promise.all([
+    manager.retryFailedTurn(id, failedTurnId),
+    manager.retryFailedTurn(id, failedTurnId)
+  ])
+  await failedAgain
+  expect(two).toEqual(one)
+  expect(ControlledAgent.sent).toEqual([first, first])
+  expect(store.get().pendingPrompts).toEqual([
+    expect.objectContaining({ text: 'ERROR', status: 'failed' })
+  ])
+})
+
+it('Continue asks the agent to carry on', async () => {
+  const { manager, id } = await imageSession()
+  const failed = status(id, 'error')
+  await manager.sendPrompt(id, 'REPLY_ERROR')
+  await failed
+  const idle = status(id, 'idle')
+  await manager.retryFailedTurn(id, store.get().sessions[0].failedTurn?.id ?? '')
+  await idle
+  expect(ControlledAgent.sent.map(({ text }) => text)).toEqual(['REPLY_ERROR', CONTINUE_PROMPT])
+  expect(store.get().sessions[0].failedTurn).toBeNull()
+})
+
+it('two calls for one failed turn start one turn and get the same receipt', async () => {
+  const { manager, id } = await imageSession()
+  const failed = status(id, 'error')
+  await manager.sendPrompt(id, 'REPLY_ERROR')
+  await failed
+  const failedTurnId = store.get().sessions[0].failedTurn?.id ?? ''
+  const idle = status(id, 'idle')
+  const [first, second] = await Promise.all([
+    manager.retryFailedTurn(id, failedTurnId),
+    manager.retryFailedTurn(id, failedTurnId)
+  ])
+  await idle
+  expect(second).toEqual(first)
+  expect(ControlledAgent.sent.map(({ text }) => text)).toEqual(['REPLY_ERROR', CONTINUE_PROMPT])
+})
+
+it('a call for a failed turn that is gone is refused', async () => {
+  const { manager, id } = await imageSession()
+  const failed = status(id, 'error')
+  await manager.sendPrompt(id, 'REPLY_ERROR')
+  await failed
+  await expect(manager.retryFailedTurn(id, 'stale')).rejects.toThrow(t('errors.failedTurnGone'))
+  expect(ControlledAgent.sent).toHaveLength(1)
+})
+
+it('a failure with an automatic retry pending remembers no failed turn', async () => {
+  const { manager, id } = await imageSession()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const queued = status(id, 'queued')
+  await manager.sendPrompt(id, 'CRASH')
+  await queued
+  expect(store.get().sessions[0].failedTurn).toBeNull()
+  expect(store.get().pendingPrompts.some((prompt) => prompt.status === 'failed')).toBe(false)
 })
 
 it.each([false, true])(
@@ -4915,6 +5337,149 @@ it('steering carries the images and shows them once', async () => {
       .filter((item) => item.kind === 'user' && item.content.some((b) => b.type === 'image'))
   ).toEqual([expect.objectContaining({ content: [imageBlock, { type: 'text', text: 'look' }] })])
   expect(await promptImageFiles()).toEqual([])
+})
+
+it('a deny reason carries its images into the denied turn', async () => {
+  const { manager, id } = await imageSession()
+  await manager.setPolicy(id, 'ask')
+  const asked = waitFor(
+    (event): event is Extract<MolyEvent, { type: 'permission-request' }> =>
+      event.type === 'permission-request'
+  )
+  await manager.sendPrompt(id, 'PERMISSION_HOLD')
+  await manager.denyWithReason(id, (await asked).requestId, 'look', [png])
+  expect(ControlledAgent.steered).toEqual([[imageBlock, { type: 'text', text: 'look' }]])
+  await manager.cancel(id)
+})
+
+async function openQuestion(manager: SessionManager, id: string, word: string): Promise<void> {
+  const asked = waitFor(
+    (event): event is Extract<MolyEvent, { type: 'quick-replies' }> =>
+      event.type === 'quick-replies' && event.sessionId === id && Boolean(event.value)
+  )
+  await manager.sendPrompt(id, word)
+  await asked
+}
+
+const answerImages = [imageBlock, { type: 'text', text: t('prompts.answerImages') }]
+
+it('a secret answer with images keeps the form open and steers only the images into the chat', async () => {
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTIONS')
+  await expect(manager.sendPrompt(id, 'hunter2', [png])).resolves.toEqual({ warning: undefined })
+  expect(ControlledAgent.steered).toEqual([answerImages])
+  expect(manager.getPendingAttention().quickReplies[id]).toMatchObject({
+    kind: 'native',
+    question: 'Which label?',
+    secret: false
+  })
+  const transcript = manager.transcriptSnapshot(id)
+  expect(transcript.filter((item) => item.kind === 'user').at(-1)).toMatchObject({
+    content: answerImages
+  })
+  expect(JSON.stringify(transcript)).not.toContain('hunter2')
+  await manager.cancel(id)
+})
+
+function answerNotes(id: string, text: string): (AnswerImages | undefined)[] {
+  return events.flatMap((event) =>
+    event.type === 'chat' &&
+    event.sessionId === id &&
+    event.item.kind === 'user' &&
+    event.item.content.some((block) => block.type === 'text' && block.text === text)
+      ? [event.item.answerImages]
+      : []
+  )
+}
+
+const waitingNote = { count: 1, queuedEntryId: expect.any(String) }
+
+it('the answer notes its images as waiting and then sent once they go out', async () => {
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTION')
+  await manager.sendPrompt(id, 'Yes, file it', [png])
+  await vi.waitFor(() => expect(answerNotes(id, 'Yes, file it').at(-1)).toEqual({ count: 1 }))
+  expect(answerNotes(id, 'Yes, file it').slice(-2)).toEqual([waitingNote, { count: 1 }])
+  await manager.cancel(id)
+})
+
+it('a waiting images note goes away when its queued entry is deleted before it goes out', async () => {
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTION')
+  const reached = Promise.withResolvers<string[]>()
+  const release = Promise.withResolvers<void>()
+  manager.beforeDispatch(async (_sessionId, pendingIds) => {
+    reached.resolve(pendingIds)
+    await release.promise
+  })
+  const answered = manager.sendPrompt(id, 'Yes, file it', [png])
+  const [entryId] = await reached.promise
+  expect(answerNotes(id, 'Yes, file it').at(-1)).toEqual(waitingNote)
+  await manager.deletePrompt(id, entryId)
+  expect(answerNotes(id, 'Yes, file it').at(-1)).toBeUndefined()
+  release.resolve()
+  await answered
+  await manager.cancel(id)
+})
+
+it('images with an answer wait in the queue and go next when the agent cannot steer', async () => {
+  vi.spyOn(ControlledAgent.prototype, 'initializeResponse', 'get').mockReturnValue({
+    agentCapabilities: { promptCapabilities: { image: true } }
+  })
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTION')
+  await manager.sendPrompt(id, 'Yes, file it', [png])
+  await vi.waitFor(() =>
+    expect(ControlledAgent.sent.at(-1)).toEqual({
+      text: t('prompts.answerImages'),
+      images: [png]
+    })
+  )
+  expect(ControlledAgent.steered).toEqual([])
+  expect(JSON.stringify(manager.transcriptSnapshot(id))).toContain('"action\\":\\"accept')
+  await vi.waitFor(() => expect(answerNotes(id, 'Yes, file it').at(-1)).toEqual({ count: 1 }))
+  expect(answerNotes(id, 'Yes, file it')).toContainEqual(waitingNote)
+  await manager.cancel(id)
+})
+
+it('images that fail to steer after the answer stay queued and come back as a message', async () => {
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTIONS')
+  vi.spyOn(AcpSession.prototype, 'ext').mockRejectedValueOnce(new Error('Transport'))
+  await expect(manager.sendPrompt(id, 'hunter2', [png])).resolves.toEqual({
+    warning: undefined,
+    steerError: t('errors.steerFailed')
+  })
+  expect(store.get().pendingPrompts.map(({ text }) => text)).toEqual([
+    'QUESTIONS',
+    t('prompts.answerImages')
+  ])
+  await manager.cancel(id)
+})
+
+it('images that cannot be saved after the answer come back in the receipt', async () => {
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTIONS')
+  vi.spyOn(images, 'save').mockRejectedValueOnce(new Error('Disk full'))
+  await expect(manager.sendPrompt(id, 'hunter2', [png])).resolves.toEqual({
+    imagesError: 'Disk full'
+  })
+  expect(manager.getPendingAttention().quickReplies[id]).toMatchObject({ question: 'Which label?' })
+  expect(store.get().pendingPrompts.map(({ text }) => text)).toEqual(['QUESTIONS'])
+  await manager.cancel(id)
+})
+
+it('an image the agent cannot take is refused before the answer goes', async () => {
+  ControlledAgent.acceptImages = false
+  const { manager, id } = await imageSession()
+  await openQuestion(manager, id, 'QUESTION')
+  const asked = manager.getPendingAttention().quickReplies[id]
+  await expect(manager.sendPrompt(id, 'Yes, file it', [png])).rejects.toThrow(
+    t('errors.images.unsupported', { agent: t('vendor.claude') })
+  )
+  expect(manager.getPendingAttention().quickReplies[id]).toEqual(asked)
+  expect(JSON.stringify(manager.transcriptSnapshot(id))).not.toContain('Yes, file it')
+  await manager.cancel(id)
 })
 
 it('steering sends the text before the label, the image, then the text after', async () => {
@@ -5725,7 +6290,13 @@ it.each(['claude', 'codex'] as const)(
     const manager = newManager({
       launchDeps: launchDeps({
         molylabMcp,
-        preview: { tokens, port: 1234, launcherPath: '/launcher.js', binPath: '/driver.js' }
+        preview: {
+          tokens,
+          port: 1234,
+          launcherPath: '/launcher.js',
+          binPath: '/driver.js',
+          nodePath: process.execPath
+        }
       })
     })
     // Codex gets every Moly server from its adapter env, none over ACP.
@@ -5781,8 +6352,14 @@ it('failed preview launch revokes its credential', async () => {
   const issued = vi.spyOn(tokens, 'issue')
   const manager = newManager({
     launchDeps: launchDeps({
-      preview: { tokens, port: 1234, launcherPath: '/launcher.js', binPath: '/driver.js' },
-      configuredMcpNames: async () => ({ file: '/cfg/.claude.json', names: ['preview'] })
+      preview: {
+        tokens,
+        port: 1234,
+        launcherPath: '/launcher.js',
+        binPath: '/driver.js',
+        nodePath: process.execPath
+      },
+      readAccountConfig: async () => ({ file: '/cfg/.claude.json', names: ['preview'] })
     })
   })
   const { session } = await manager.createTask({
@@ -6622,7 +7199,13 @@ it('a frontend session launches without preview MCP', async () => {
   const manager = newManager({
     launchDeps: launchDeps({
       molylabMcp: fakeMolylabMcp(),
-      preview: { tokens, port: 1234, launcherPath: '/launcher.js', binPath: '/driver.js' }
+      preview: {
+        tokens,
+        port: 1234,
+        launcherPath: '/launcher.js',
+        binPath: '/driver.js',
+        nodePath: process.execPath
+      }
     })
   })
   const { main, front } = await frontendTask(manager)
@@ -6643,7 +7226,8 @@ it('after the idle reaper, the reloaded frontend session stays without preview M
         tokens: new PreviewTokens(),
         port: 1234,
         launcherPath: '/launcher.js',
-        binPath: '/driver.js'
+        binPath: '/driver.js',
+        nodePath: process.execPath
       }
     })
   })
@@ -7846,28 +8430,6 @@ it('leaves no buttons, notices or error when reply generation fails', async () =
   expect(manager.transcriptSnapshot(session.id).filter((item) => item.kind === 'notice')).toEqual(
     []
   )
-})
-
-it('releases a native question before queuing an answer with images', async () => {
-  const manager = newManager()
-  const { session } = await manager.createTask({
-    projectId,
-    title: 'Image answer',
-    agent: 'claude'
-  })
-  const question = waitFor(
-    (event): event is Extract<MolyEvent, { type: 'quick-replies' }> =>
-      event.type === 'quick-replies' && event.sessionId === session.id && Boolean(event.value)
-  )
-  await manager.sendPrompt(session.id, 'QUESTION')
-  await question
-  const idle = status(session.id, 'idle')
-  const image = png
-  await manager.sendPrompt(session.id, 'Use this screenshot', [image])
-  await idle
-  expect(ControlledAgent.sent.at(-1)).toMatchObject({ images: [image] })
-  expect(ControlledAgent.sent.at(-1)?.text).toContain('Use this screenshot')
-  expect(manager.getPendingAttention().quickReplies).toEqual({})
 })
 
 it('keeps native buttons when the agent emits output and answers only a current request', async () => {
@@ -9269,6 +9831,32 @@ it('a soft restart still resumes by itself and leaves no quit mark', async () =>
   expect(ControlledAgent.sent.at(-1)?.text).toContain(t('prompts.restartNotice'))
 })
 
+it('marks only a turn the restart cut off, not one that ended on its own meanwhile', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const first = newManager()
+  const ends: TurnEnd[] = []
+  first.onTurnEnd((event) => {
+    ends.push(event)
+  })
+  const own = await first.createTask({ projectId, title: 'Own end', agent: 'claude' })
+  await first.sendPrompt(own.session.id, 'HOLD')
+  const ownAgent = latestAgent()
+  const cut = await first.createTask({ projectId, title: 'Cut off', agent: 'claude' })
+  await first.sendPrompt(cut.session.id, 'HOLD')
+  const stopping = first.prepareRestart('restart')
+  await store.flush()
+  ownAgent.release()
+  await vi.advanceTimersByTimeAsync(TURN_GRACE_MS + CANCEL_GRACE_MS)
+  await stopping
+  const ownEnd = ends.find(({ sessionId }) => sessionId === own.session.id)
+  expect(ownEnd?.stopReason).toBe('end_turn')
+  expect(ownEnd).not.toHaveProperty('shutdown')
+  expect(ends.find(({ sessionId }) => sessionId === cut.session.id)).toMatchObject({
+    shutdown: true
+  })
+  await first.shutdown()
+})
+
 it('soft restart allows 30 seconds, interrupts the turn, then disposes an unresponsive agent', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const first = newManager()
@@ -9980,6 +10568,7 @@ it('each start logs how long each of its phases took, and nothing the user wrote
   ])
   expect(fields.slice(6).sort()).toEqual(
     [
+      'account=0ms',
       'chat=0ms',
       'guard=0ms',
       'env=600ms',
@@ -10410,4 +10999,583 @@ it('reports when conversation search is unavailable', () => {
   expect(() => newManager().searchConversations(store.get().spaces[0].id, 'needle')).toThrow(
     t('errors.conversationSearchUnavailable')
   )
+})
+
+describe('a CLI update', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  })
+
+  const backgroundShell: AirUpdate = { ...asyncTurn, asyncTaskId: 'shell', taskType: 'shell' }
+
+  it('counts an agent busy while a session of it starts, works a turn or runs background work', async () => {
+    const manager = newManager()
+    const starting = ControlledAgent.hold('initialize')
+    const created = manager.createTask({ projectId, title: 'Busy', agent: 'claude' })
+    await starting.reached.promise
+    expect(manager.agentBusy('claude')).toBe(true)
+    starting.release.resolve()
+    const { session } = await created
+    await promptUntilIdle(manager, session.id, 'hi')
+    expect(manager.agentBusy('claude')).toBe(false)
+
+    const turn = ControlledAgent.hold('prompt')
+    const idle = status(session.id, 'idle')
+    await manager.sendPrompt(session.id, 'long')
+    await turn.reached.promise
+    expect(manager.agentBusy('claude')).toBe(true)
+    expect(manager.agentBusy('codex')).toBe(false)
+    turn.release.resolve()
+    await idle
+    expect(manager.agentBusy('claude')).toBe(false)
+
+    background(latestAgent(), session.acpSessionId ?? '', backgroundShell)
+    expect(manager.agentBusy('claude')).toBe(true)
+  })
+
+  it('no longer counts the agent busy when it announces the end of a turn or background work', async () => {
+    const busyAt: { type: string; busy: boolean }[] = []
+    const manager = newManager({
+      emit: (event) => {
+        emit(event)
+        if (
+          event.type === 'background' ||
+          (event.type === 'session-status' && event.status === 'idle')
+        )
+          busyAt.push({ type: event.type, busy: manager.agentBusy('claude') })
+      }
+    })
+    const { session } = await manager.createTask({ projectId, title: 'Ends', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'hi')
+    expect(busyAt.at(-1)).toEqual({ type: 'session-status', busy: false })
+
+    const agent = latestAgent()
+    background(agent, session.acpSessionId ?? '', backgroundShell)
+    expect(busyAt.at(-1)).toEqual({ type: 'background', busy: true })
+    background(agent, session.acpSessionId ?? '', {
+      sessionUpdate: 'async_task_state_update',
+      asyncTaskId: 'shell',
+      state: 'completed'
+    })
+    expect(busyAt.at(-1)).toEqual({ type: 'background', busy: false })
+  })
+
+  it('releases an idle session at once and starts its next message on a new process', async () => {
+    const manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Idle', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'hi')
+    const old = latestAgent()
+    const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+
+    manager.releaseAtIdle('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(manager.liveSessions()).toContain(session.id)
+
+    expect(await reply(manager, session.id, 'again')).toBe('echo: again')
+    expect(latestAgent()).not.toBe(old)
+  })
+
+  it('lets a working session finish on the old process, then starts its next message on a new one', async () => {
+    const manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Move', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'hi')
+    const turn = ControlledAgent.hold('prompt')
+    const idle = status(session.id, 'idle')
+    await manager.sendPrompt(session.id, 'long')
+    await turn.reached.promise
+    const old = latestAgent()
+    const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+
+    manager.releaseAtIdle('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dispose).not.toHaveBeenCalled()
+
+    turn.release.resolve()
+    await idle
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(lastAgentText(await manager.openSession(session.id))).toBe('echo: long')
+
+    expect(await reply(manager, session.id, 'again')).toBe('echo: again')
+    expect(latestAgent()).not.toBe(old)
+  })
+
+  it('keeps a process with background work until that work ends', async () => {
+    const manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Shell', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'hi')
+    const rootId = session.acpSessionId ?? ''
+    background(latestAgent(), rootId, backgroundShell)
+    const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+
+    manager.releaseAtIdle('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dispose).not.toHaveBeenCalled()
+
+    background(latestAgent(), rootId, {
+      sessionUpdate: 'async_task_state_update',
+      asyncTaskId: 'shell',
+      state: 'completed'
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves alone a process that replaced the one it saw before the session went idle', async () => {
+    const manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Replaced', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'hi')
+    const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+    const restarted = manager.restartSession(session.id)
+    manager.releaseAtIdle('claude')
+
+    await restarted
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    const replacement = latestAgent()
+    expect(await reply(manager, session.id, 'again')).toBe('echo: again')
+    expect(latestAgent()).toBe(replacement)
+  })
+
+  async function releasedSession(manager: SessionManager): Promise<{ id: string }> {
+    const { session } = await manager.createTask({ projectId, title: 'Held', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'hi')
+    manager.releaseAtIdle('claude')
+    await vi.advanceTimersByTimeAsync(0)
+    return { id: session.id }
+  }
+
+  // The start is parked at the hold: nothing in start awaits before it.
+  function startReached(sessionId: string): Promise<MolyEvent> {
+    return waitFor(
+      (event): event is MolyEvent =>
+        event.type === 'session-activity' &&
+        event.sessionId === sessionId &&
+        event.activity.startingSince !== undefined
+    )
+  }
+
+  it('holds a start until every update of the agent settles', async () => {
+    const startLog = vi.fn()
+    const manager = newManager({ startLog })
+    const { id } = await releasedSession(manager)
+    const first = Promise.withResolvers<void>()
+    const second = Promise.withResolvers<void>()
+    manager.holdStarts('claude', first.promise, 60_000)
+    manager.holdStarts('claude', second.promise, 60_000)
+
+    const reached = startReached(id)
+    const answered = reply(manager, id, 'after')
+    await reached
+    second.reject(new Error('npm failed'))
+    await vi.advanceTimersByTimeAsync(5_000)
+    first.resolve()
+
+    expect(await answered).toBe('echo: after')
+    expect(startLog).toHaveBeenLastCalledWith(expect.stringContaining(' update=5000ms '))
+  })
+
+  it('ends a start held behind a hung update at the deadline and logs it', async () => {
+    const startLog = vi.fn()
+    const manager = newManager({ startLog })
+    const { id } = await releasedSession(manager)
+    manager.holdStarts('claude', new Promise<never>(() => {}), 60_000)
+
+    const reached = startReached(id)
+    const answered = reply(manager, id, 'after')
+    await reached
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(await answered).toBe('echo: after')
+    expect(startLog).toHaveBeenCalledWith(
+      expect.stringContaining('claude update still running at its deadline')
+    )
+    expect(startLog).toHaveBeenLastCalledWith(expect.stringContaining(' update=60000ms '))
+  })
+
+  describe('that restarts the sessions of its agent', () => {
+    const sentTexts = (): string[] => ControlledAgent.sent.map(({ text }) => text)
+    const continued = t('prompts.continue')
+    const shell: AirUpdate = {
+      ...asyncTurn,
+      asyncTaskId: 'shell',
+      taskType: 'shell',
+      name: 'npm run dev'
+    }
+
+    // The update waits for title requests in flight, which the default runner never settles.
+    const updatingManager = (patch: Partial<SessionManagerDeps> = {}): SessionManager =>
+      newManager({ runTitle: async () => 'Title', ...patch })
+
+    async function idleSession(manager: SessionManager, agent: Session['agent']): Promise<Session> {
+      const { session } = await manager.createTask({ projectId, title: 'Update', agent })
+      await promptUntilIdle(manager, session.id, 'hi')
+      return store.get().sessions.find(({ id }) => id === session.id) ?? session
+    }
+
+    const notices = (manager: SessionManager, id: string): string[] =>
+      manager.transcriptSnapshot(id).flatMap((item) => (item.kind === 'notice' ? [item.text] : []))
+
+    // Every process of the updated agent is gone while the install runs.
+    function installing(
+      disposed: { mock: { calls: unknown[] } },
+      stopped: number
+    ): () => Promise<string> {
+      return vi.fn(async () => {
+        expect(disposed.mock.calls).toHaveLength(stopped)
+        expect(sentTexts()).not.toContain(continued)
+        return '2.1.357'
+      })
+    }
+
+    it('stops the working and idle sessions, installs, then continues the cut answer', async () => {
+      const manager = updatingManager()
+      const working = await idleSession(manager, 'claude')
+      const idle = await idleSession(manager, 'claude')
+      const other = await idleSession(manager, 'codex')
+      await manager.sendPrompt(working.id, 'HOLD')
+      const ends: TurnEnd[] = []
+      manager.onTurnEnd((event) => void ends.push(event))
+      const install = installing(vi.spyOn(AcpSession.prototype, 'dispose'), 2)
+      const before = ControlledAgent.instances.length
+
+      const done = status(working.id, 'idle')
+      await manager.restartAgentForUpdate('claude', install, 60_000)
+      await done
+
+      expect(install).toHaveBeenCalledTimes(1)
+      expect(ends[0]).toMatchObject({ stopReason: 'cancelled', retrying: true })
+      expect(sentTexts().at(-1)).toBe(continued)
+      expect(ControlledAgent.instances).toHaveLength(before + 1)
+      const moved = t('chat.movedToUpdate', { agent: 'Claude Code', version: '2.1.357' })
+      expect(notices(manager, working.id)).toContain(moved)
+      expect(notices(manager, idle.id)).not.toContain(moved)
+      expect(manager.transcriptSnapshot(working.id)).toContainEqual(
+        expect.objectContaining({ kind: 'user', origin: 'continue', reason: 'update' })
+      )
+      expect(await reply(manager, idle.id, 'again')).toBe('echo: again')
+      expect(ControlledAgent.instances).toHaveLength(before + 2)
+      expect(await reply(manager, other.id, 'same')).toBe('echo: same')
+      expect(ControlledAgent.instances).toHaveLength(before + 2)
+    })
+
+    it('continues on the old CLI without a note when the install fails', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'codex')
+      await manager.sendPrompt(id, 'HOLD')
+      const done = status(id, 'idle')
+      const failed = manager.restartAgentForUpdate(
+        'codex',
+        () => Promise.reject(new Error('EPERM')),
+        60_000
+      )
+      await expect(failed).rejects.toThrow('EPERM')
+      await done
+      expect(sentTexts().at(-1)).toBe(continued)
+      expect(notices(manager, id)).toEqual([])
+      expect(manager.agentBusy('codex')).toBe(false)
+    })
+
+    it('stops an agent that ignores the request before the install', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      await manager.sendPrompt(id, 'LONGCMD')
+      const install = installing(vi.spyOn(AcpSession.prototype, 'dispose'), 1)
+      const done = status(id, 'idle')
+      const updated = manager.restartAgentForUpdate('claude', install, 60_000)
+      await vi.advanceTimersByTimeAsync(CANCEL_GRACE_MS)
+      await updated
+      await done
+      expect(install).toHaveBeenCalledTimes(1)
+      expect(sentTexts().at(-1)).toBe(continued)
+    })
+
+    it('names the background work it stopped, and nothing about accounts', async () => {
+      const manager = updatingManager()
+      const { id, acpSessionId } = await idleSession(manager, 'claude')
+      background(latestAgent(), acpSessionId ?? '', shell)
+      const done = status(id, 'idle')
+      await manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      await done
+      const prompt = sentTexts().at(-1) ?? ''
+      expect(prompt).toContain('- npm run dev')
+      expect(prompt).toContain(continued)
+      expect(prompt).not.toMatch(/account|switch|limit/i)
+    })
+
+    it('sends a prompt again when the agent had not shown it got it', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      const gate = ControlledAgent.hold('prompt')
+      await manager.sendPrompt(id, 'MESSAGE lost')
+      await gate.reached.promise
+      const done = status(id, 'idle')
+      await manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      await done
+      expect(sentTexts().slice(-2)).toEqual(['MESSAGE lost', 'MESSAGE lost'])
+      expect(lastAgentText(manager.transcriptSnapshot(id))).toBe('lost')
+      expect(store.get().pendingPrompts).toEqual([])
+    })
+
+    it('keeps an open question and sends its answer to the new process', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      const asked = waitFor(
+        (event): event is Extract<MolyEvent, { type: 'quick-replies' }> =>
+          event.type === 'quick-replies' && event.value !== null
+      )
+      await manager.sendPrompt(id, 'QUESTION')
+      const question = (await asked).value
+      await manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      expect(sentTexts().at(-1)).toBe('QUESTION')
+      expect(store.get().sessions.find((session) => session.id === id)).toMatchObject({
+        status: 'idle',
+        pendingQuestion: { id: question?.id }
+      })
+      const done = status(id, 'idle')
+      await manager.sendQuickReply(id, question?.id ?? '', [0])
+      await done
+      expect(sentTexts().at(-1)).toContain('File the issue?')
+    })
+
+    it('holds a prompt sent during the install until it ends, after the cut answer', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      await manager.sendPrompt(id, 'HOLD')
+      const installed = Promise.withResolvers<string>()
+      const reached = Promise.withResolvers<void>()
+      const updated = manager.restartAgentForUpdate(
+        'claude',
+        () => {
+          reached.resolve()
+          return installed.promise
+        },
+        60_000
+      )
+      await reached.promise
+      expect(await manager.sendPrompt(id, 'next')).toMatchObject({ queued: true })
+      expect(sentTexts().at(-1)).toBe('HOLD')
+      const done = status(id, 'idle')
+      installed.resolve('2.1.357')
+      await updated
+      await done
+      expect(sentTexts().slice(-2)).toEqual([continued, 'next'])
+    })
+
+    it('does not wait for a session whose restart is held by the update itself', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      const restarted = manager.restartSession(id)
+      await manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      await restarted
+      const replacement = latestAgent()
+      expect(await reply(manager, id, 'after')).toBe('echo: after')
+      expect(latestAgent()).toBe(replacement)
+    })
+
+    it('installs although a session is removed as its turn is cut', async () => {
+      const manager = updatingManager()
+      const removed = await idleSession(manager, 'claude')
+      const other = await idleSession(manager, 'claude')
+      await manager.sendPrompt(removed.id, 'HOLD')
+      await manager.sendPrompt(other.id, 'HOLD')
+      const removals: Promise<void>[] = []
+      manager.onTurnEnd(({ sessionId }) => {
+        if (sessionId === removed.id) removals.push(manager.removeAfterTurn(sessionId))
+      })
+      const install = vi.fn(async () => '2.1.357')
+      const done = status(other.id, 'idle')
+      await manager.restartAgentForUpdate('claude', install, 60_000)
+      await done
+      await Promise.all(removals)
+      expect(install).toHaveBeenCalledTimes(1)
+      expect(store.get().sessions.map(({ id }) => id)).toEqual([other.id])
+      expect(sentTexts().at(-1)).toBe(continued)
+    })
+
+    it('continues a cut turn whose chat is opened while its process stops', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      await manager.sendPrompt(id, 'LONGCMD')
+      const stopping = ControlledAgent.hold('dispose')
+      const done = status(id, 'idle')
+      const updated = manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      await vi.advanceTimersByTimeAsync(CANCEL_GRACE_MS)
+      await stopping.reached.promise
+      const opened = manager.openSession(id)
+      stopping.release.resolve()
+      await updated
+      await opened
+      await done
+      expect(sentTexts().at(-1)).toBe(continued)
+    })
+
+    it('does not wait for a compaction whose fresh session the update holds', async () => {
+      const summarised = Promise.withResolvers<void>()
+      const proceed = Promise.withResolvers<void>()
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      manager.onTurnEnd(async ({ origins }) => {
+        if (!origins.includes('compact')) return
+        summarised.resolve()
+        await proceed.promise
+      })
+      // Handlers run in order, so this one parks the turn end before the compaction's own.
+      const compacting = manager.compact(id, { mode: 'fresh' })
+      await summarised.promise
+      const install = vi.fn(async () => '2.1.357')
+      const updated = manager.restartAgentForUpdate('claude', install, 60_000)
+      proceed.resolve()
+      await updated
+      expect(install).toHaveBeenCalledTimes(1)
+      expect(await compacting).toMatchObject({ mode: 'handover' })
+    })
+
+    it('gives a turn the agent runs on its own time to stop', async () => {
+      const manager = updatingManager()
+      const { id, acpSessionId } = await idleSession(manager, 'claude')
+      const agent = latestAgent()
+      background(agent, acpSessionId ?? '', asyncTurn)
+      const dispose = vi.spyOn(AcpSession.prototype, 'dispose')
+      const done = status(id, 'idle')
+      const updated = manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      await vi.advanceTimersByTimeAsync(CANCEL_GRACE_MS - 1)
+      expect(dispose).not.toHaveBeenCalled()
+      background(agent, acpSessionId ?? '', {
+        sessionUpdate: 'async_task_state_update',
+        asyncTaskId: 'turn',
+        state: 'cancelled'
+      })
+      await updated
+      await done
+      expect(sentTexts().at(-1)).toBe(continued)
+    })
+
+    it('asks a form of several questions again, since one message cannot answer it', async () => {
+      const manager = updatingManager()
+      const { id } = await idleSession(manager, 'claude')
+      const asked = waitFor(
+        (event): event is MolyEvent => event.type === 'quick-replies' && event.value !== null
+      )
+      await manager.sendPrompt(id, 'QUESTIONS')
+      await asked
+      const done = status(id, 'idle')
+      await manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      await done
+      expect(sentTexts().at(-1)).toBe(continued)
+      expect(store.get().sessions[0].pendingQuestion).toBeUndefined()
+    })
+
+    it('installs only after a title request in flight ends', async () => {
+      const title = Promise.withResolvers<string>()
+      const manager = updatingManager({ runTitle: () => title.promise })
+      const { id } = await idleSession(manager, 'claude')
+      await manager.transition(id, async () => {})
+      const install = vi.fn(async () => '2.1.357')
+      const updated = manager.restartAgentForUpdate('claude', install, 60_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(install).not.toHaveBeenCalled()
+      title.resolve('Title')
+      await updated
+      expect(install).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves work the operator stopped at rest', async () => {
+      const manager = updatingManager()
+      const { id, acpSessionId } = await idleSession(manager, 'claude')
+      await manager.sendPrompt(id, 'HOLD')
+      background(latestAgent(), acpSessionId ?? '', shell)
+      await manager.cancel(id)
+      await manager.restartAgentForUpdate('claude', async () => '2.1.357', 60_000)
+      expect(sentTexts().at(-1)).toBe('HOLD')
+      expect(store.get().pendingPrompts).toEqual([])
+    })
+  })
+
+  it('does not hold starts of another agent', async () => {
+    const manager = newManager()
+    manager.holdStarts('claude', new Promise<never>(() => {}), 60_000)
+    const { session } = await manager.createTask({ projectId, title: 'Codex', agent: 'codex' })
+    expect(await reply(manager, session.id, 'hi')).toBe('echo: hi')
+  })
+})
+
+describe('forking a chat', () => {
+  const agentTexts = (items: ChatItem[]): string[] =>
+    items.flatMap((item) =>
+      item.kind === 'agent' ? item.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])) : []
+    )
+
+  async function twoTurns(): Promise<{ manager: SessionManager; source: Session; turn1: string }> {
+    const manager = newManager()
+    const { session } = await manager.createTask({ projectId, title: 'Fork', agent: 'claude' })
+    await promptUntilIdle(manager, session.id, 'MESSAGE one')
+    await promptUntilIdle(manager, session.id, 'MESSAGE two')
+    const items = await manager.openSession(session.id)
+    const turn1 = items.find((item) => item.kind === 'agent')?.turnId ?? ''
+    const source = store.get().sessions.find(({ id }) => id === session.id)
+    if (!source) throw new Error('The source session is gone')
+    return { manager, source, turn1 }
+  }
+
+  it('opens a chat in the same task that remembers turn 1 of 2 and leaves the source as it was', async () => {
+    const { manager, source, turn1 } = await twoTurns()
+    const sourceItems = manager.transcriptSnapshot(source.id)
+    const sourceHistory = structuredClone(ControlledAgent.history.get(source.acpSessionId ?? ''))
+
+    const fork = await manager.forkSession(source.id, turn1)
+
+    expect(fork).toMatchObject({
+      taskId: source.taskId,
+      agent: source.agent,
+      accountId: source.accountId,
+      policy: source.policy,
+      options: source.options,
+      promptOrigins: source.promptOrigins
+    })
+    expect(fork.acpSessionId).not.toBe(source.acpSessionId)
+    const reply = sourceItems.find((item) => item.kind === 'agent')
+    expect(latestAgent().meta).toMatchObject({
+      jetbrains: {
+        air: {
+          fork: {
+            version: 1,
+            messageId: reply?.kind === 'agent' ? reply.messageId : 'missing',
+            messageOccurrence: 1
+          }
+        }
+      }
+    })
+    const forkHistory = ControlledAgent.history.get(fork.acpSessionId ?? '') ?? []
+    expect(JSON.stringify(forkHistory)).toContain('MESSAGE one')
+    expect(JSON.stringify(forkHistory)).not.toContain('MESSAGE two')
+    const forkItems = await manager.openSession(fork.id)
+    expect(agentTexts(forkItems)).toEqual(['one'])
+    expect(fork.name).toBe(t('rewind.forkName', { name: source.name }))
+    expect(forkItems.at(-1)).toMatchObject({
+      kind: 'notice',
+      text: t('rewind.forkedFrom', { name: source.name })
+    })
+    expect(manager.transcriptSnapshot(source.id)).toEqual(sourceItems)
+    expect(ControlledAgent.history.get(source.acpSessionId ?? '')).toEqual(sourceHistory)
+
+    await promptUntilIdle(manager, fork.id, 'MESSAGE three')
+    expect(ControlledAgent.sent.at(-1)?.text).toBe('MESSAGE three')
+    await manager.shutdown()
+    const resumed = newManager()
+    await resumed.openSession(fork.id)
+    await promptUntilIdle(resumed, fork.id, 'MESSAGE four')
+    expect(agentTexts(resumed.transcriptSnapshot(fork.id))).toEqual(['one', 'three', 'four'])
+  })
+
+  it('removes the new chat and says why when the agent cannot fork', async () => {
+    const { manager, source, turn1 } = await twoTurns()
+    ControlledAgent.canFork = false
+
+    await expect(manager.forkSession(source.id, turn1)).rejects.toThrow(
+      t('errors.fork.unsupported', { agent: t('vendor.claude') })
+    )
+    expect(store.get().sessions.map(({ id }) => id)).toEqual([source.id])
+  })
 })

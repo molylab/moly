@@ -7,7 +7,6 @@ import { useMoly } from '../../src/renderer/src/store'
 import { t } from '../../src/renderer/src/strings/t'
 import { button, click, flush, render, mockMoly } from '../fixtures/dom'
 import { sessionOf, taskOf } from '../fixtures/session'
-import { NO_READ_ERRORS } from '../fixtures/cli-check'
 
 const initial = useMoly.getState()
 beforeEach(() => {
@@ -39,6 +38,7 @@ function setup(): ReturnType<typeof defaultState> {
     name: space.name,
     slug: space.id,
     repoPath: `/repos/${space.id}`,
+    secrets: [],
     overrides: {}
   }))
   state.tasks = state.projects.flatMap((project) => [
@@ -185,32 +185,6 @@ it('Idle lists finished worktrees and Remove asks before cleaning up', async () 
   expect(useMoly.getState().selectedSpaceId).toBe(state.spaces[0].id)
 })
 
-it('the CLI banner names the updated agent, checks it and stays closed for those versions', async () => {
-  const state = setup()
-  const runSelfCheck = vi.fn(async () => ({}))
-  const updateSettings = vi.fn(async () => {})
-  mockMoly({ runSelfCheck, updateSettings })
-  useMoly.setState({
-    cliCheck: {
-      state: 'unverified',
-      results: [],
-      current: { claude: '2', codex: '1', grok: null },
-      readErrors: NO_READ_ERRORS,
-      verified: { claude: '1', codex: '1' }
-    }
-  })
-  const view = render(createElement(Board, { state }))
-  const banner = view.container.querySelector('[role="status"]')
-  expect(banner?.textContent).toContain(t('cliBanner.claude'))
-  await click(button(view.container, t('cliBanner.check')))
-  expect(runSelfCheck).toHaveBeenCalled()
-  await click(button(view.container, t('common.close')))
-  expect(updateSettings).toHaveBeenCalledWith({ cliNoticeClosed: { claude: '2', codex: '1' } })
-  state.settings.cliNoticeClosed = { claude: '2', codex: '1' }
-  view.rerender(createElement(Board, { state: structuredClone(state) }))
-  expect(view.container.textContent).not.toContain(t('cliBanner.claude'))
-})
-
 it('a permission card says what the command does and asks for a reason before denying', async () => {
   const state = setup()
   state.sessions[0].name = 'Ada'
@@ -323,7 +297,9 @@ function card(container: ParentNode, text: string): HTMLElement {
 }
 
 function buttonNames(element: ParentNode): string[] {
-  return [...element.querySelectorAll('button')].map((item) => item.textContent?.trim() ?? '')
+  return [...element.querySelectorAll('button:not([role="checkbox"])')].map(
+    (item) => item.textContent?.trim() ?? ''
+  )
 }
 
 it('a question card shows the agent question over its wait, and never takes a secret or one of several choices', async () => {

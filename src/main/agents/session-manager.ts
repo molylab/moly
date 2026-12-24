@@ -24,7 +24,7 @@ import { platform } from '../platform'
 import { logCodexResume } from '../codex/resume-log'
 import { CreateElicitationRequest, type CreateElicitationResponse } from '@agentclientprotocol/sdk'
 import { QuickReplies, replyPrompt, codexMeta, savedQuestion } from './quick-replies'
-import type { LiveSessionActivity, PresetResult } from '../../shared/types'
+import type { LiveSessionActivity, PresetResult, UpdatableAgent } from '../../shared/types'
 import { compactAction, type CompactPhase } from './compact-policy'
 import { hasFrontendWork } from '../../shared/frontend-mode'
 import {
@@ -41,7 +41,7 @@ import { resolveIdentity } from '../../shared/overrides'
 import { copySkillFlow } from '../../shared/skill-flows'
 import { ChecksFiles } from '../work/checks-files'
 import { carriedWork, freedChains } from '../work/chain'
-import { withBuildingSteps } from '../work/flow-edit'
+import { turnFlowOff, withBuildingSteps } from '../work/flow-edit'
 import { ticketWork } from '../work/work-items'
 import {
   defaultLimitId,
@@ -109,6 +109,7 @@ import { isolationRefuses, type IsolationTarget } from '../../shared/isolation'
 import { modelessAnswer, pickOptionId } from '../../shared/permissions'
 import { isInsideWorktree } from '../worktree-fs'
 import {
+  canFork,
   isLiveSession,
   projectOfSession,
   otherRunningSessions,
@@ -151,6 +152,7 @@ import {
 } from '../git'
 import type { LimitService } from '../limits/limit-service'
 import { backgroundLimitError, classifyTurnError, exhaustedErrorData } from '../limits/live-event'
+import { sessionModelFamily } from '../../shared/model-family'
 import { sessionAccountId, unfrozenAccountId } from '../identity'
 import {
   buildSessionLaunch,
@@ -171,6 +173,7 @@ import {
   removeHandovers
 } from './handover'
 import { handOn } from './hand-on'
+import { dropFailedTurn, takeFailedTurn } from './failed-turn'
 import { HistoryLoadError, isHistoryError, isUnstoredCodexSession } from './history-load'
 import { AcpSession, requestErrorReason, type AcpMeta } from './acp-session'
 import { claudeSessionMeta } from './claude-session-meta'
@@ -183,7 +186,7 @@ import {
   isAutoFallbackLine
 } from './adapters'
 import { resolveShellEnv } from './shell-path'
-import { defaultSessionName, manualName } from '../session-names'
+import { defaultSessionName, forkName, manualName } from '../session-names'
 import {
   cleanTitle,
   fallbackTitle,
@@ -197,13 +200,20 @@ import {
 } from './session-title'
 import { editChips, shiftChips, withoutImageChips } from '../../shared/image-chips'
 import { Transcript, promptHash } from './transcript'
+import { forkPoint, type ForkMeta } from './fork-point'
 import type { FolderRefusal } from '../folder-access/refusal-notice'
 import { SavedChats } from './saved-chats'
 import type { ConversationIndex } from '../conversations/conversation-index'
 import { sessionsInSpace } from '../space-sessions'
 import { openChat } from './resident-chats'
 import { readSlashCommandImages } from './slash-images'
-import { asRecord, isAirUpdate, type AirEnvelope, type UpdateEnvelope } from './air'
+import {
+  asRecord,
+  isAirUpdate,
+  isContextCompaction,
+  type AirEnvelope,
+  type UpdateEnvelope
+} from './air'
 import { isGoalCommand } from '../../shared/prompt-queue'
 import {
   composeTurn,
@@ -217,6 +227,7 @@ import { BackgroundActivity } from './background-activity'
 import { readFileTail } from './task-output'
 import { memoryVerdict, MEMORY_RECHECK_MS, type GateVerdict } from './start-gate'
 import { goalPrompt, goalSnapshotOf } from './goal'
+import { retryNoticeOf } from './retry-notice'
 import {
   type PromptImageStash,
   promptBlocks,
@@ -225,8 +236,10 @@ import {
   linkedImage
 } from './prompt-images'
 import { TaskWrites } from './task-writes'
-import { holdsForSignIn, mayContinue, shouldRetry } from './recovery-policy'
+import { afterUpdate, type UpdateRestartFacts } from './update-restart'
+import { failedTurnAction, holdsForSignIn, mayContinue, shouldRetry } from './recovery-policy'
 import { RecoveryTracker } from './recovery'
+import { RepeatMemory } from '../comms/repeat-memory'
 import { isOperatorQuestion, operatorQuestionText } from './operator-question'
 import { StartTrace } from './start-trace'
 
@@ -280,6 +293,7 @@ export interface SessionManagerDeps {
   gitEnv: (projectId: string) => Promise<NodeJS.ProcessEnv>
   // baseEnv defaults to the login shell's env.
   launchDeps?: Partial<LaunchDeps>
+  nodeRunner: string
   runTitle?: ModelRunner
   runModel?: ModelRunner
   startLog?: (line: string) => void
@@ -335,6 +349,11 @@ function launchContinuePrompt(
   if (!work) return pendingPrompt(sessionId, CONTINUE_PROMPT, 'continue')
   const text = `${tEnglish('prompts.restartNotice')}\n${withStoppedWork(work, CONTINUE_PROMPT, 'prompts.restartStoppedWork')}`
   return pendingPrompt(sessionId, text, 'continue', 'restart')
+}
+
+function requeue(state: AppState, promptIds: readonly string[]): void {
+  for (const prompt of state.pendingPrompts)
+    if (promptIds.includes(prompt.id)) prompt.status = 'queued'
 }
 
 function dropContinuePrompts(state: AppState, sessionId: string): void {
@@ -399,6 +418,8 @@ interface Runtime {
   fallbackNoticed: boolean
   configOptions: SessionConfigOption[]
   transcript: Transcript
+  // A forked chat's first start forks the source's agent session here instead of starting anew.
+  fork?: { from: string; meta: ForkMeta }
   // While turn-end handlers run: the ids of the entries that turn carried ([] for none); null
   // otherwise. No dispatch while set.
   ending: string[] | null
@@ -409,11 +430,21 @@ interface Runtime {
   held: boolean
   stoppedByOperator: boolean
   reaper: NodeJS.Timeout | null
+  // Its turn is being cut for a CLI update and carries on after it.
+  resumesAfterUpdate: boolean
+  // Set while an update stops this session: told when a start its steps wait on is held by the update.
+  onStartHeld?: () => void
+  // While this session starts to take over from another, that one's step waits on the start.
+  takesOverFrom?: string
+  // A process whose CLI was updated on disk: the reaper releases it as soon as it is reapable.
+  outdated: AcpSession | null
   backgroundLimitWork?: BackgroundItem[]
   backgroundLimitPending?: boolean
   activity: BackgroundActivity
   steering: Set<string>
   questions: Set<string>
+  // Compaction tool calls the agent started with no turn of Moly's or its own running.
+  agentCompactions: Set<string>
   // Bumped whenever pending permission requests are dropped; a request still being checked then is
   // cancelled instead of answered or shown.
   permissionEpoch: number
@@ -456,7 +487,7 @@ export class SessionManager {
           if ((current ?? null) === value)
             this.deps.emit({ type: 'quick-replies', sessionId, value })
         })
-      if (value?.kind === 'native' && !value.secret)
+      if (value?.kind === 'native' && !value.secret && !value.restored)
         this.questionChanged(sessionId, {
           asked: {
             id: value.id,
@@ -494,7 +525,13 @@ export class SessionManager {
   private readonly spacePolicyGuard = new KeyedQueue()
   private readonly stopping = new Map<Promise<void>, Launched | null>()
   private readonly lockedTasks = new Map<string, StringKey>()
+  // Pending CLI update per agent; its starts wait on it.
+  private readonly startHolds = new Map<AgentKind, Promise<void>>()
   private restarting = false
+  // Agents whose sessions are stopped for a CLI update; none of their prompts goes out meanwhile.
+  private readonly updating = new Set<AgentKind>()
+  // Title and quick-reply requests in flight; each runs the agent's CLI in a process of its own.
+  private readonly modelRuns = new Map<Promise<unknown>, AgentKind>()
   private restartProgress: (() => void) | null = null
 
   private get quitting(): boolean {
@@ -520,6 +557,7 @@ export class SessionManager {
   private readonly admissionGuard = new KeyedQueue()
   private readonly startQueue = new Set<string>()
   private readonly refusalShown = new Map<string, string>()
+  private readonly failedTurnRetries = new RepeatMemory()
   private readonly recovery = new RecoveryTracker({
     drain: (id) => this.drain(id),
     emit: (event) => this.deps.emit(event)
@@ -618,14 +656,17 @@ export class SessionManager {
   constructor(private readonly deps: SessionManagerDeps) {
     this.transcripts = new SavedChats(deps.store.transcriptDirectory, deps.conversations)
     this.checks = new ChecksFiles(deps.store.checksDirectory)
-    this.offLimitReading = deps.limits?.onExhausted((id) => {
+    this.offLimitReading = deps.limits?.onExhausted((id, family) => {
       for (const session of deps.store.get().sessions) {
         const runtime = this.runtimes.get(session.id)
+        // A session whose model is unknown may be on the used-up one, so it stops too.
+        const sessionFamily = family && sessionModelFamily(session)
         if (
           runtime &&
           runtime.ending === null &&
           runtime.activity.items().length &&
-          this.limitId(session) === id
+          this.limitId(session) === id &&
+          (!sessionFamily || sessionFamily === family)
         )
           this.backgroundLimit(session.id)
       }
@@ -996,7 +1037,10 @@ export class SessionManager {
           session.status === 'running' ||
           this.runtimes.get(session.id)?.turn ||
           this.rootTurnActive(session.id)
-      ) || state.pendingPrompts.some((prompt) => ids.has(prompt.sessionId) && prompt.startsTurn)
+      ) ||
+      state.pendingPrompts.some(
+        (prompt) => ids.has(prompt.sessionId) && prompt.startsTurn && prompt.status !== 'failed'
+      )
     )
   }
 
@@ -1078,6 +1122,7 @@ export class SessionManager {
         await this.releaseAgent(sessionId)
         this.deps.store.update((draft) => {
           this.resetPromptQueue(draft, sessionId, [], { resume: false })
+          dropFailedTurn(draft, sessionId)
           sessionIn(draft, sessionId).archivedAt = new Date().toISOString()
           sessionIn(draft, sessionId).deleteAfter = sessionDeletionDate()
         })
@@ -1401,6 +1446,7 @@ export class SessionManager {
       this.refusalShown.delete(id)
       this.quickReplies.forget(id)
       this.recovery.forget(id)
+      this.failedTurnRetries.revoke(id)
       this.liveActivities.delete(id)
       this.clearSpaceSwitchOffer(id)
       this.runtimes.delete(id)
@@ -1448,6 +1494,61 @@ export class SessionManager {
       }
     }
     return { session: this.session(added.id), ...warning }
+  }
+
+  // A new chat in the same task that remembers the source up to the end of turnId. It runs on the
+  // source's account, whose folder holds the history the adapter copies, and is removed again if
+  // the adapter does not fork.
+  async forkSession(sessionId: string, turnId: string): Promise<Session> {
+    this.assertNotQuitting()
+    this.assertSessionAvailable(sessionId)
+    const { agent } = this.session(sessionId)
+    if (!canFork(agent))
+      throw new LocalizedError('errors.fork.unsupported', { agent: t(`vendor.${agent}`) })
+    await this.loadChat(sessionId)
+    const source = this.session(sessionId)
+    const from = source.acpSessionId
+    if (!from) throw new LocalizedError('errors.fork.notStarted')
+    const point = forkPoint(
+      this.runtime(sessionId).transcript.view(),
+      turnId,
+      this.working(sessionId)
+    )
+    this.evictChat(sessionId)
+    const fork = this.addSession(source.taskId, source.agent, {
+      accountId: source.accountId,
+      policy: source.policy,
+      optionValues: source.options,
+      frontend: source.frontend
+    })
+    try {
+      this.deps.store.update((draft) => {
+        const stored = sessionIn(draft, fork.id)
+        stored.promptOrigins = structuredClone(source.promptOrigins)
+        // The task rules are in the copied history already.
+        stored.hasRunTurn = true
+        Object.assign(stored, manualName(draft, stored, forkName(source.name)))
+      })
+      const runtime = this.runtime(fork.id)
+      runtime.transcript.restore(point.items)
+      runtime.transcript.notice(t('rewind.forkedFrom', { name: source.name }))
+      this.loadedChats.add(fork.id)
+      runtime.fork = { from, meta: point.meta }
+      const live = await this.openLive(fork.id)
+      if (live && 'reason' in live) throw new Error(live.reason)
+    } catch (error) {
+      await this.stopAdapter(fork.id)
+      this.forgetSessions(new Set([fork.id]))
+      // A refusal of Moly Lab's own already says what went wrong.
+      if (error instanceof LocalizedError) throw error
+      throw new LocalizedError(
+        'errors.fork.failed',
+        { message: messageOf(error) },
+        { cause: error }
+      )
+    }
+    this.saveChat(fork.id)
+    return this.session(fork.id)
   }
 
   // Prompts sent meanwhile wait in the queue; start() sends them once the agent is ready.
@@ -1530,6 +1631,7 @@ export class SessionManager {
         this.reportFailure(sessionId, error)
         throw error
       })
+      this.deps.store.update((draft) => dropFailedTurn(draft, sessionId))
     })
   }
 
@@ -1816,7 +1918,7 @@ export class SessionManager {
       const [mode] = await Promise.all([
         idle,
         options.stopWork &&
-          this.stopWorkForSwitch(sessionId, () => {
+          this.stopWork(sessionId, () => {
             stoppedBySwitch = this.runtime(sessionId).activity.items().map(stoppedWorkLine)
           }).catch((error: unknown) => {
             this.notice(sessionId, t('switching.stopFailed', { message: messageOf(error) }))
@@ -1867,10 +1969,10 @@ export class SessionManager {
     }
   }
 
-  // Not an operator stop, so the switch still continues the stopped work. whenIdle queues the idle
+  // Not an operator stop, so a switch or an update still continues the stopped work. whenIdle queues the idle
   // waiter from a step on the session's transition chain; turn ends run on that chain too, so the
   // waiter is in place before the stopped turn's end runs it, ahead of anything queued behind it.
-  private async stopWorkForSwitch(sessionId: string, beforeStop: () => void): Promise<void> {
+  private async stopWork(sessionId: string, beforeStop?: () => void): Promise<void> {
     const { acp, turn } = this.runtime(sessionId)
     if (!this.working(sessionId)) return
     this.dropPermissions(sessionId)
@@ -1932,8 +2034,7 @@ export class SessionManager {
     runtime.ending = []
     runtime.held = true
     this.deps.store.update((draft) => {
-      for (const prompt of draft.pendingPrompts)
-        if (turn?.pendingIds.includes(prompt.id)) prompt.status = 'queued'
+      requeue(draft, turn?.pendingIds ?? [])
     })
     try {
       let resumed = false
@@ -2140,6 +2241,228 @@ export class SessionManager {
     return new Set(this.runtimes.keys())
   }
 
+  // Whether a session of the agent starts, works a turn or runs background work: its CLI must not
+  // change under it.
+  agentBusy(kind: AgentKind): boolean {
+    return [...this.runtimes].some(
+      ([id, runtime]) =>
+        this.session(id).agent === kind &&
+        Boolean(runtime.starting || runtime.activity.live || this.busy(id))
+    )
+  }
+
+  // Each live process of the agent is released by the idle reaper as soon as it is reapable, without
+  // the idle delay, so its session's next message starts on the CLI now installed. A process the
+  // reaper or a restart already replaced is left alone.
+  releaseAtIdle(kind: AgentKind): void {
+    for (const [id, runtime] of this.runtimes) {
+      if (!runtime.acp || this.session(id).agent !== kind) continue
+      runtime.outdated = runtime.acp
+      this.armReaper(id)
+    }
+  }
+
+  // Starts of the agent wait for its update to settle, at most deadlineMs; the updater reports the
+  // update's outcome. Call it in the same tick agentBusy answered false, so no start slips onto the
+  // CLI being replaced. A second update of the agent holds starts until both settle.
+  holdStarts(kind: AgentKind, settled: Promise<unknown>, deadlineMs: number): void {
+    const own = withDeadline(
+      settled.then(
+        () => undefined,
+        () => undefined
+      ),
+      deadlineMs,
+      `${kind} update still running at its deadline; held starts go on`,
+      this.quitSignal
+    ).catch((error: unknown) => {
+      if (!this.quitting && error instanceof Error)
+        this.deps.startLog?.(`${new Date().toISOString()} ${error.message}`)
+    })
+    const hold: Promise<void> = Promise.all([this.startHolds.get(kind), own]).then(() => {
+      if (this.startHolds.get(kind) === hold) this.startHolds.delete(kind)
+    })
+    this.startHolds.set(kind, hold)
+  }
+
+  // Replaces the agent's CLI under its sessions. Every process of the agent stops first, since Windows
+  // cannot replace a running CLI; `install` returns the version it left. Cut work goes on afterwards,
+  // on the old CLI when the install fails.
+  async restartAgentForUpdate(
+    kind: UpdatableAgent,
+    install: () => Promise<string>,
+    deadlineMs: number
+  ): Promise<void> {
+    this.assertNotQuitting()
+    const settled = Promise.withResolvers<void>()
+    this.updating.add(kind)
+    this.holdStarts(kind, settled.promise, deadlineMs)
+    const cut: string[] = []
+    try {
+      const stops = await Promise.allSettled(
+        this.runningOf(kind).map(async (id) => {
+          if (await this.stopForUpdate(id)) cut.push(id)
+        })
+      )
+      const failed = stops.filter((stop) => stop.status === 'rejected')
+      if (failed.length)
+        throw new Error(failed.map(({ reason }) => messageOf(reason)).join('; '), {
+          cause: failed[0].reason
+        })
+      await Promise.allSettled(
+        [...this.modelRuns].flatMap(([run, agent]) => (agent === kind ? [run] : []))
+      )
+      this.assertNotQuitting()
+      const version = await install()
+      // A start let go by the deadline may have put a session on the CLI just replaced.
+      this.releaseAtIdle(kind)
+      const text = t('chat.movedToUpdate', { agent: t(`accountsPage.vendor.${kind}`), version })
+      for (const id of cut) if (this.runtimes.has(id)) this.notice(id, text)
+    } finally {
+      this.updating.delete(kind)
+      settled.resolve()
+      if (!this.quitting)
+        for (const id of this.runningOf(kind)) {
+          if (this.nextQueued(id))
+            void this.drain(id).catch((error: unknown) => this.reportFailure(id, error))
+          else if (cut.includes(id) && this.session(id).status === 'queued')
+            this.setStatus(id, 'idle')
+        }
+    }
+  }
+
+  private runningOf(kind: AgentKind): string[] {
+    return [...this.runtimes.keys()].filter((id) => this.session(id).agent === kind)
+  }
+
+  private updateRestartFacts(sessionId: string): UpdateRestartFacts {
+    const { turn, activity, stoppedByOperator } = this.runtime(sessionId)
+    const session = this.session(sessionId)
+    const received = turn?.received || this.rootTurnActive(sessionId)
+    return {
+      turn: received ? 'received' : turn?.sent ? 'unreceived' : 'none',
+      backgroundWork: activity.live,
+      summarising:
+        turn?.origins.some((origin) => origin === 'compact' || origin === 'handoff') ?? false,
+      questionOpen: this.quickReplies.detachable(sessionId),
+      waitsOnOperator: waitStopped(session.operatorWait),
+      stoppedByOperator,
+      closed: this.archived(sessionId) || session.supersededBy !== null
+    }
+  }
+
+  // A session being removed or in a locked task runs no steps, and whoever holds it needs no process.
+  private refusesSteps(sessionId: string): boolean {
+    const session = this.deps.store.read(({ sessions }) =>
+      sessions.find(({ id }) => id === sessionId)
+    )
+    return (
+      !session ||
+      session.removing === true ||
+      this.removals.has(sessionId) ||
+      this.lockedTasks.has(session.taskId)
+    )
+  }
+
+  // Stops the session's process and queues what it carries on with; true when it cut work.
+  private async stopForUpdate(sessionId: string): Promise<boolean> {
+    const runtime = this.runtime(sessionId)
+    const held = Promise.withResolvers<'held'>()
+    runtime.onStartHeld = () => held.resolve('held')
+    try {
+      if (!this.refusesSteps(sessionId)) {
+        const workOfCutTurn = await this.cutTurnForUpdate(sessionId)
+        const released = await Promise.race([
+          held.promise,
+          this.transition(sessionId, () =>
+            // A step that waited behind a held start finds the update over and the process current.
+            this.updating.has(this.session(sessionId).agent)
+              ? this.releaseForUpdate(sessionId, workOfCutTurn)
+              : false
+          )
+        ])
+        if (released !== 'held') return released
+        // The session's step waits on a start the update holds, so its process stops outside it.
+        await this.releaseAgent(sessionId)
+        const facts = this.updateRestartFacts(sessionId)
+        if (!workOfCutTurn || afterUpdate({ ...facts, turn: 'cut' }) !== 'continue') return false
+        this.queueUpdateContinue(sessionId, workOfCutTurn)
+        return true
+      }
+    } catch (error) {
+      if (!this.refusesSteps(sessionId)) throw error
+    } finally {
+      delete runtime.onStartHeld
+      runtime.resumesAfterUpdate = false
+    }
+    if (this.runtimes.has(sessionId)) await this.releaseAgent(sessionId)
+    return false
+  }
+
+  // Asks a running turn to stop, so the agent saves the partial answer it continues from. Returns the
+  // background work that ran with the turn, or null when no turn that goes on was cut.
+  private async cutTurnForUpdate(sessionId: string): Promise<string[] | null> {
+    const runtime = this.runtime(sessionId)
+    const facts = this.updateRestartFacts(sessionId)
+    const next = afterUpdate(facts)
+    if (facts.turn !== 'received' || next === 'await-answer') return null
+    const work = runtime.activity.items().map(stoppedWorkLine)
+    let cut = true
+    const off = this.onTurnEnd((event) => {
+      if (event.sessionId === sessionId)
+        cut = event.stopReason !== 'end_turn' && event.error === null
+    })
+    runtime.resumesAfterUpdate = next === 'continue'
+    // A turn the agent runs on its own has no Moly turn for stopWork to wait on.
+    const ownTurnEnds = runtime.turn?.sent ? null : this.turnEndsInGrace(sessionId)
+    try {
+      // A refused request leaves the turn running; releaseForUpdate ends it with the process.
+      await this.stopWork(sessionId).catch((error: unknown) => {
+        console.error('Asking a session to stop for an update failed', messageOf(error))
+      })
+      await ownTurnEnds
+    } finally {
+      off()
+    }
+    return cut && next === 'continue' ? work : null
+  }
+
+  private async releaseForUpdate(
+    sessionId: string,
+    workOfCutTurn: string[] | null
+  ): Promise<boolean> {
+    const runtime = this.runtime(sessionId)
+    const facts = this.updateRestartFacts(sessionId)
+    const next = afterUpdate(workOfCutTurn ? { ...facts, turn: 'cut' } : facts)
+    const work = workOfCutTurn ?? runtime.activity.items().map(stoppedWorkLine)
+    const turn = facts.turn === 'none' ? null : (runtime.turn ?? interruptedTurn())
+    runtime.resumesAfterUpdate = next !== 'rest'
+    if (next === 'await-answer') this.quickReplies.detach(sessionId)
+    else if (!turn) await this.askBackgroundToStop(sessionId)
+    const released = this.releaseAgent(sessionId)
+    if (turn) {
+      if (next === 'resend') this.deps.store.update((draft) => requeue(draft, turn.pendingIds))
+      await this.endTurn(sessionId, 'cancelled', { turn, keepQueued: next === 'resend' })
+    }
+    if (next === 'continue') this.queueUpdateContinue(sessionId, work)
+    else if (next !== 'rest') this.checkCodexResume(sessionId)
+    await released
+    return next !== 'rest' || turn !== null
+  }
+
+  private queueUpdateContinue(sessionId: string, work: string[]): void {
+    const text = withStoppedWork(work, CONTINUE_PROMPT)
+    const prompt = pendingPrompt(sessionId, text, 'continue', 'update')
+    this.deps.store.update((draft) =>
+      this.resetPromptQueue(draft, sessionId, [prompt], { placement: 'front', resume: false })
+    )
+    this.checkCodexResume(sessionId)
+  }
+
+  // Codex may refuse to resume encrypted reasoning cut mid-turn; the next turn's end checks it.
+  private checkCodexResume(sessionId: string): void {
+    if (this.session(sessionId).agent === 'codex') this.codexChecks.set(sessionId, false)
+  }
+
   // An edit made outside any agent turn: it refuses while the task is locked or a session of the
   // task works, holds or waits, and holds the task alone while fn runs.
   async withTaskWrite<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
@@ -2173,7 +2496,7 @@ export class SessionManager {
 
   // A session handed to the orchestrator is checked as its own builders are: the flow given takes the
   // place of any flow of the session's own, and its items still being built take the flow's steps.
-  // None given turns the session's flow off; its items stay as they are.
+  // None given turns the session's flow off for new work; its open items keep running under it.
   async takeSkillFlow(sessionId: string, skillFlow: SessionSkillFlow | null): Promise<void> {
     if (skillFlow) {
       const { projectId } = this.task(this.session(sessionId).taskId)
@@ -2182,7 +2505,7 @@ export class SessionManager {
     this.deps.store.update((draft) => {
       const session = sessionIn(draft, sessionId)
       if (!skillFlow) {
-        delete session.skillFlow
+        turnFlowOff(session)
         return
       }
       session.skillFlow = skillFlow
@@ -2227,10 +2550,20 @@ export class SessionManager {
     }
   }
 
+  private tracked(runner: ModelRunner): ModelRunner {
+    return (agent, args, o) => {
+      const run = runner(agent, args, o)
+      const ended = (): boolean => this.modelRuns.delete(run)
+      this.modelRuns.set(run, agent)
+      void run.then(ended, ended)
+      return run
+    }
+  }
+
   private async askTitle(sessionId: string, message: string): Promise<string | null> {
     const runtime = this.runtime(sessionId)
     const { agent } = this.session(sessionId)
-    const run = this.deps.runTitle ?? runModelCommand
+    const run = this.tracked(this.deps.runTitle ?? runModelCommand)
     const env = runtime.launched?.env
     // Any failure of the model call falls back to the message's first words.
     const asked = env
@@ -2369,7 +2702,7 @@ export class SessionManager {
       currentValueOf(selectByCategory(runtime.configOptions, 'model')) ?? session.options.model
     if (!env || session.agent === 'grok') return
     const prompt = replyPrompt(runtime.transcript.view())
-    const run = this.deps.runModel ?? runModelCommand
+    const run = this.tracked(this.deps.runModel ?? runModelCommand)
     void this.quickReplies.generate(sessionId, message, (signal) =>
       run(
         session.agent,
@@ -2395,13 +2728,28 @@ export class SessionManager {
     this.assertNotQuitting()
     this.assertSessionAvailable(sessionId)
     this.clearSpaceSwitchOffer(sessionId)
-    if (text.trim() && images.length === 0 && this.quickReplies.canAnswer(sessionId)) {
+    if (text.trim() && this.quickReplies.canAnswer(sessionId)) {
+      const imagesLine = tEnglish('prompts.answerImages')
+      // Checked before the answer goes, so images that could not be queued leave the question open.
+      if (images.length > 0) this.assertCanQueue(sessionId, 'user', imagesLine, images)
       await this.runtime(sessionId).waitActions
-      if (!this.quickReplies.isSecret(sessionId))
-        this.runtime(sessionId).transcript.injectUser([{ type: 'text', text }])
+      const { transcript } = this.runtime(sessionId)
+      const answerId = this.quickReplies.isSecret(sessionId)
+        ? undefined
+        : transcript.injectUser([{ type: 'text', text }])
       this.quickReplies.answer(sessionId, text)
       await this.answerOperatorWait(sessionId)
-      return {}
+      if (images.length === 0) return {}
+      // The answer has gone, so a late failure, such as saving the images, comes back in the
+      // receipt: the caller returns the images but not the answer, which would go twice. Queueing
+      // and steering leave an open form's next question alone.
+      try {
+        return await this.queueThenSteer(sessionId, imagesLine, images, (entryId) => {
+          if (answerId) transcript.noteAnswerImages(answerId, images.length, entryId)
+        })
+      } catch (error) {
+        return { imagesError: messageOf(error) }
+      }
     }
     if (images.length > 0) this.quickReplies.cancel(sessionId)
     else this.quickReplies.dismiss(sessionId)
@@ -2414,32 +2762,78 @@ export class SessionManager {
     return queued ? { ...receipt, queued } : receipt
   }
 
+  // A repeat for the same failed turn, such as a double click, gets the first call's receipt.
+  async retryFailedTurn(sessionId: string, failedTurnId: string): Promise<PromptReceipt> {
+    const { warning, queued } = await this.failedTurnRetries.run(
+      sessionId,
+      'retryFailedTurn',
+      failedTurnId,
+      () => this.runFailedTurn(sessionId, failedTurnId)
+    )
+    // Rebuilt without the repeated flag, so a repeat answers exactly as the first call did.
+    return { ...(warning && { warning }), ...(queued && { queued }) }
+  }
+
+  private async runFailedTurn(sessionId: string, failedTurnId: string): Promise<PromptReceipt> {
+    this.assertNotQuitting()
+    this.assertSessionAvailable(sessionId)
+    this.assertNotArchived(sessionId)
+    const { failedTurn, taskId, supersededBy } = this.session(sessionId)
+    if (supersededBy) throw new Error(t('compact.readOnly'))
+    this.assertTaskAvailable(taskId)
+    assertTaskFolder(this.task(taskId).worktreePath)
+    const kept = this.deps.store.read((state) =>
+      state.pendingPrompts.some(
+        (prompt) => prompt.sessionId === sessionId && prompt.status === 'failed'
+      )
+    )
+    if (failedTurn?.id !== failedTurnId || (failedTurn.action === 'resend' && !kept))
+      throw new Error(t('errors.failedTurnGone'))
+    const warning = this.warningFor(taskId, sessionId)
+    this.recovery.operatorPrompt(sessionId)
+    let retried: PendingPrompt[] = []
+    this.deps.store.update((draft) => {
+      sessionIn(draft, sessionId).recoveryExhausted = false
+      const failed = takeFailedTurn(draft, sessionId)
+      retried =
+        failedTurn.action === 'resend'
+          ? failed.map((prompt) => ({ ...prompt, status: 'queued' as const }))
+          : [pendingPrompt(sessionId, CONTINUE_PROMPT, 'continue')]
+      this.resetPromptQueue(draft, sessionId, retried, { placement: 'front' })
+    })
+    this.runtime(sessionId).held = false
+    await this.drain(sessionId).catch(() => undefined)
+    const ids = new Set(retried.map(({ id }) => id))
+    const sending = this.runtimes.get(sessionId)?.turn?.pendingIds ?? []
+    const queued = this.deps.store.read((state) =>
+      state.pendingPrompts.some(
+        (prompt) => ids.has(prompt.id) && prompt.status === 'queued' && !sending.includes(prompt.id)
+      )
+    )
+    return { ...warning, ...(queued && { queued: true }) }
+  }
+
   async enqueue(sessionId: string, input: EnqueueInput): Promise<{ queued: boolean } & Warning> {
     const { receipt } = await this.enqueueEntry(sessionId, input)
     return receipt
   }
 
+  // onStored runs as the entry is saved, before anything can send it.
   async enqueueEntry(
     sessionId: string,
-    input: EnqueueInput
+    input: EnqueueInput,
+    onStored?: (entryId: string) => void
   ): Promise<{ entryId: string; receipt: { queued: boolean } & Warning }> {
     this.assertNotQuitting()
     this.assertSessionAvailable(sessionId)
-    if (input.origin !== 'message') this.assertNotArchived(sessionId)
+    const images = input.images ?? []
+    this.assertCanQueue(sessionId, input.origin, input.text, images)
     if (input.origin === 'user' && this.session(sessionId).operatorWait)
       await this.runtime(sessionId).waitActions
-    const { taskId, supersededBy } = this.session(sessionId)
-    if (supersededBy) throw new Error(t('compact.readOnly'))
-    this.assertTaskAvailable(taskId)
-    assertTaskFolder(this.task(taskId).worktreePath)
+    const { taskId } = this.session(sessionId)
     const warning = this.warningFor(taskId, sessionId)
     const runtime = this.runtime(sessionId)
     this.quickReplies.dismiss(sessionId)
-    const images = input.images ?? []
-    if (images.length > 0) {
-      if (acceptsImages(runtime.acp) === false) throw this.imagesRefused(sessionId, 'unsupported')
-      if (!requestFits(input.text, images)) throw new Error(t('errors.images.promptTooLarge'))
-    }
     const previous = this.stagingPrompts.get(sessionId)
     const staged = Promise.withResolvers<void>()
     this.stagingPrompts.set(sessionId, staged.promise)
@@ -2467,6 +2861,7 @@ export class SessionManager {
       const runtime = this.runtime(sessionId)
       queued = Boolean(
         this.archived(sessionId) ||
+        this.updating.has(this.session(sessionId).agent) ||
         runtime.ending ||
         runtime.turn ||
         runtime.starting ||
@@ -2487,6 +2882,7 @@ export class SessionManager {
           signInWaitEnded = session.signInWait !== null
           const placement = signInWaitEnded ? 'front' : 'back'
           session.signInWait = null
+          dropFailedTurn(draft, sessionId)
           this.resetPromptQueue(draft, sessionId, [entry], {
             placement,
             dropContinue:
@@ -2494,6 +2890,7 @@ export class SessionManager {
           })
         } else draft.pendingPrompts.push(entry)
       })
+      onStored?.(entry.id)
     } catch (error) {
       // update commits before its listener runs, so a listener failure can leave the prompt saved,
       // naming its files.
@@ -2600,15 +2997,7 @@ export class SessionManager {
   ): Promise<void> {
     const runtime = this.runtime(sessionId)
     if (runtime.turn !== turn) return
-    const ended = Promise.withResolvers<boolean>()
-    const timer = setTimeout(() => ended.resolve(false), CANCEL_GRACE_MS)
-    const off = this.onTurnEnd((event) => {
-      if (event.sessionId === sessionId) ended.resolve(true)
-    })
-    const endedInTime = await ended.promise
-    clearTimeout(timer)
-    off()
-    if (endedInTime) return
+    if (await this.turnEndsInGrace(sessionId)) return
     await this.transition(sessionId, async () => {
       if (runtime.turn !== turn) return
       beforeStop?.()
@@ -2617,6 +3006,20 @@ export class SessionManager {
       await stopped
       this.notice(sessionId, t(notice))
     })
+  }
+
+  private async turnEndsInGrace(sessionId: string): Promise<boolean> {
+    const ended = Promise.withResolvers<boolean>()
+    const timer = setTimeout(() => ended.resolve(false), CANCEL_GRACE_MS)
+    const off = this.onTurnEnd((event) => {
+      if (event.sessionId === sessionId) ended.resolve(true)
+    })
+    try {
+      return await ended.promise
+    } finally {
+      clearTimeout(timer)
+      off()
+    }
   }
 
   async setPromptEditing(sessionId: string, id: string, editing: boolean): Promise<void> {
@@ -2727,6 +3130,7 @@ export class SessionManager {
         draft.pendingPrompts = draft.pendingPrompts.filter((prompt) => prompt.id !== id)
       })
     }
+    this.dropWaitingAnswerImages(sessionId)
     if (this.promptEdits.get(sessionId) === id) this.promptEdits.delete(sessionId)
     if (prompt.origin === 'handover') this.noticeSavedHandover(sessionId)
     if (prompt.origin === 'compact') this.compactWaiters.get(sessionId)?.({ mode: 'cancelled' })
@@ -2784,6 +3188,7 @@ export class SessionManager {
           draft.pendingPrompts = draft.pendingPrompts.filter((item) => item.id !== id)
         })
         runtime.transcript.injectUser(content)
+        runtime.transcript.answerImagesSent(id)
       } else if (outcome === 'promptRequired') {
         this.deps.store.update((draft) => {
           draft.pendingPrompts = promoteToNext(draft.pendingPrompts, sessionId, id, [prompt.origin])
@@ -2805,6 +3210,60 @@ export class SessionManager {
     }
   }
 
+  // An entry already claimed by a dispatch or a steer is on its way and is left alone.
+  private async steerIfWaiting(sessionId: string, entryId: string): Promise<void> {
+    const runtime = this.runtime(sessionId)
+    const { acp } = runtime
+    const prompt = this.deps.store.read((state) =>
+      state.pendingPrompts.find(({ id, status }) => id === entryId && status === 'queued')
+    )
+    if (!prompt || !acp || !supportsSteering(acp) || isGoalCommand(prompt.text)) return
+    if (runtime.steering.has(entryId) || this.isComposing(sessionId, entryId)) return
+    await this.steerQueuedPrompt(sessionId, prompt)
+  }
+
+  // The adapter's deny carries fixed words, so the reason follows it as a prompt steered into the
+  // same turn.
+  async denyWithReason(
+    sessionId: string,
+    requestId: string,
+    text: string,
+    images: PromptImage[] = []
+  ): Promise<PromptReceipt> {
+    this.assertNotQuitting()
+    this.assertSessionAvailable(sessionId)
+    const pending = this.permissions.get(requestId)
+    if (pending && pending.request.sessionId !== sessionId)
+      throw new Error(t('errors.permissions.otherSession'))
+    if (pending) this.respondPermission(requestId, pickOptionId(pending.request.options, 'reject'))
+    this.clearSpaceSwitchOffer(sessionId)
+    if (images.length > 0) this.quickReplies.cancel(sessionId)
+    return this.queueThenSteer(sessionId, text, images)
+  }
+
+  // Follows a deny or an answer that has already gone, so a failed steer leaves the prompt queued
+  // and comes back as a message rather than an error.
+  private async queueThenSteer(
+    sessionId: string,
+    text: string,
+    images: PromptImage[],
+    onStored?: (entryId: string) => void
+  ): Promise<PromptReceipt> {
+    const { entryId, receipt } = await this.enqueueEntry(
+      sessionId,
+      { origin: 'user', text, images, startsTurn: true },
+      onStored
+    )
+    const { warning } = receipt
+    if (!receipt.queued) return { warning }
+    try {
+      await this.steerIfWaiting(sessionId, entryId)
+      return { warning }
+    } catch (error) {
+      return { warning, steerError: messageOf(error) }
+    }
+  }
+
   // Only the output the agent reported for this session's own task is read, never a caller's path.
   async taskOutput(sessionId: string, taskId: string): Promise<string> {
     this.assertSessionAvailable(sessionId)
@@ -2815,7 +3274,7 @@ export class SessionManager {
 
   async askTask(sessionId: string, taskId: string): Promise<void> {
     this.assertSessionAvailable(sessionId)
-    const { acp, activity } = this.runtime(sessionId)
+    const { activity } = this.runtime(sessionId)
     const task = activity.items().find(({ id, kind }) => id === taskId && kind === 'task')
     if (!task) throw new Error(t('errors.askTaskEnded'))
     const { entryId, receipt } = await this.enqueueEntry(sessionId, {
@@ -2823,16 +3282,12 @@ export class SessionManager {
       text: tEnglish('prompts.askBackground', { name: task.name || kindLabelOf(task, tEnglish) }),
       startsTurn: true
     })
-    const waiting = this.deps.store.read((state) =>
-      state.pendingPrompts.some(({ id, status }) => id === entryId && status === 'queued')
-    )
-    if (receipt.queued && waiting && acp && supportsSteering(acp)) {
-      try {
-        await this.steerPrompt(sessionId, entryId)
-      } catch (error) {
-        await this.deletePrompt(sessionId, entryId)
-        throw error
-      }
+    if (!receipt.queued) return
+    try {
+      await this.steerIfWaiting(sessionId, entryId)
+    } catch (error) {
+      await this.deletePrompt(sessionId, entryId)
+      throw error
     }
   }
 
@@ -2898,16 +3353,36 @@ export class SessionManager {
     if (failed) throw failed.reason
   }
 
+  private assertCanQueue(
+    sessionId: string,
+    origin: EnqueueInput['origin'],
+    text: string,
+    images: PromptImage[]
+  ): void {
+    if (origin !== 'message') this.assertNotArchived(sessionId)
+    const { taskId, supersededBy } = this.session(sessionId)
+    if (supersededBy) throw new Error(t('compact.readOnly'))
+    this.assertTaskAvailable(taskId)
+    assertTaskFolder(this.task(taskId).worktreePath)
+    if (images.length === 0) return
+    if (acceptsImages(this.runtime(sessionId).acp) === false)
+      throw this.imagesRefused(sessionId, 'unsupported')
+    if (!requestFits(text, images)) throw new Error(t('errors.images.promptTooLarge'))
+  }
+
   private imagesRefused(sessionId: string, key: 'unsupported' | 'unsupportedQueued'): Error {
     return new Error(
       t(`errors.images.${key}`, { agent: t(`vendor.${this.session(sessionId).agent}`) })
     )
   }
 
-  private assertNotLoading(sessionId: string, id: string): void {
+  private isComposing(sessionId: string, id: string): boolean {
     const { turn } = this.runtime(sessionId)
-    if (turn?.composed && !turn.sent && turn.pendingIds.includes(id))
-      throw new Error(t('errors.promptClaimed'))
+    return !!turn?.composed && !turn.sent && turn.pendingIds.includes(id)
+  }
+
+  private assertNotLoading(sessionId: string, id: string): void {
+    if (this.isComposing(sessionId, id)) throw new Error(t('errors.promptClaimed'))
   }
 
   private assertUnclaimed(sessionId: string, id: string): void {
@@ -3246,6 +3721,7 @@ export class SessionManager {
     this.deps.store.update((draft) => {
       draft.sessions.push(successor)
     })
+    this.runtime(successor.id).takesOverFrom = sessionId
     try {
       await this.openLive(successor.id)
     } catch (error) {
@@ -3253,6 +3729,7 @@ export class SessionManager {
       this.forgetSessions(new Set([successor.id]))
       throw error
     }
+    delete this.runtime(successor.id).takesOverFrom
     this.deps.store.update((draft) => {
       const source = sessionIn(draft, sessionId)
       sessionIn(draft, successor.id).preview = source.preview
@@ -3273,6 +3750,7 @@ export class SessionManager {
         ...moved.map((p) => ({ ...p, sessionId: successor.id }))
       )
     })
+    this.dropWaitingAnswerImages(sessionId)
     this.setActivity(sessionId, { turnStartedAt: undefined })
     if (compact) this.setCompactOutcome(sessionId, { status: 'written', sessionId: successor.id })
     this.runtime(sessionId).turn = null
@@ -3598,8 +4076,7 @@ export class SessionManager {
               status: 'dispatched'
             })
           } else if (!runtime.turn.received) {
-            for (const id of runtime.turn.pendingIds)
-              byId(draft.pendingPrompts, id, 'prompt').status = 'queued'
+            requeue(draft, runtime.turn.pendingIds)
           }
         }
       })
@@ -3739,6 +4216,8 @@ export class SessionManager {
           session.backgroundWork = false
         }
         session.waitingForConnection = false
+        // A session being removed keeps its prompts, so their images go with the removal.
+        if (!session.removing) dropFailedTurn(draft, session.id)
         if (session.removing) session.status = 'error'
         else if (session.status !== 'error') session.status = 'idle'
         if (
@@ -3799,6 +4278,18 @@ export class SessionManager {
     )
   }
 
+  private dropWaitingAnswerImages(sessionId: string): void {
+    const queued = this.deps.store.read(
+      (state) =>
+        new Set(
+          state.pendingPrompts
+            .filter((prompt) => prompt.sessionId === sessionId && prompt.status === 'queued')
+            .map(({ id }) => id)
+        )
+    )
+    this.runtime(sessionId).transcript.dropWaitingAnswerImages(queued)
+  }
+
   private queuedEntries(sessionId: string): PendingPrompt[] {
     return this.deps.store.read((state) =>
       state.pendingPrompts.filter((entry) => this.dispatchable(sessionId, entry))
@@ -3831,6 +4322,7 @@ export class SessionManager {
     const next = this.nextQueued(sessionId)
     if (this.quitting || this.restarting) return
     const session = this.session(sessionId)
+    if (this.updating.has(session.agent)) return
     // A session that will not run until the author acts gives up its place.
     if (
       session.removing ||
@@ -3921,9 +4413,10 @@ export class SessionManager {
       turn.composed = true
       turn.pendingIds = entries.map((entry) => entry.id)
       turn.origins = [...new Set(entries.map((entry) => entry.origin))]
+      const turnId = randomUUID()
       for (const handler of [...this.beforeDispatchHandlers]) {
         if (runtime.turn !== turn) return
-        await handler(sessionId, [...turn.pendingIds])
+        await handler(sessionId, [...turn.pendingIds], turnId)
       }
       if (runtime.turn !== turn) return
       const fresh = !this.session(sessionId).hasRunTurn
@@ -4010,6 +4503,9 @@ export class SessionManager {
           })
         for (const id of turn.pendingIds)
           byId(draft.pendingPrompts, id, 'prompt').status = 'dispatched'
+        // A user or compact prompt queued behind the failed turn moves on past it.
+        if (turn.origins.some((origin) => origin === 'user' || origin === 'compact'))
+          dropFailedTurn(draft, sessionId)
         if (!command) session.hasRunTurn = true
         if (titleFrom) session.autoTitled = true
       })
@@ -4023,8 +4519,7 @@ export class SessionManager {
           session.promptOrigins = before.promptOrigins
           session.hasRunTurn = before.hasRunTurn
           session.autoTitled = before.autoTitled
-          for (const prompt of draft.pendingPrompts)
-            if (turn.pendingIds.includes(prompt.id)) prompt.status = 'queued'
+          requeue(draft, turn.pendingIds)
         })
         throw error
       } finally {
@@ -4042,6 +4537,7 @@ export class SessionManager {
       )
         runtime.waitPreviousReply = undefined
       turn.sent = true
+      for (const id of turn.pendingIds) runtime.transcript.answerImagesSent(id)
       runtime.stoppedByOperator = false
       this.recovery.dispatched(sessionId)
       this.recovery.announce(sessionId, origin)
@@ -4055,6 +4551,7 @@ export class SessionManager {
             (piece) => origin === 'message' || piece.shown !== 'hidden' || piece.taskRules
           )
       runtime.transcript.openTurn(
+        turnId,
         promptBlocks(origin === 'message' && !display ? shown : joinPromptParts(shown), images),
         turnOrigin,
         turnProcess,
@@ -4182,6 +4679,7 @@ export class SessionManager {
     this.saveChat(sessionId)
     // Cleared before the handlers run, so a dispatch step still waiting for the adapter drops it.
     runtime.turn = null
+    this.clearRetry(sessionId)
     this.publishRunningPolicy(sessionId)
     runtime.ending = keepQueued ? [] : (turn?.pendingIds ?? [])
     if (runtime.backgroundLimitPending) await this.stopAdapter(sessionId)
@@ -4218,21 +4716,27 @@ export class SessionManager {
       keepQueued = true
       runtime.ending = []
       this.deps.store.update((draft) => {
-        for (const prompt of draft.pendingPrompts)
-          if (turn.pendingIds.includes(prompt.id)) prompt.status = 'queued'
+        requeue(draft, turn.pendingIds)
         if (signInHold) sessionIn(draft, sessionId).signInWait = { accountId }
       })
     }
     if (error !== undefined && turn?.origins.includes('handover') && !retry && !signInHold)
       this.noticeSavedHandover(sessionId)
+    const resumesAfterUpdate =
+      runtime.resumesAfterUpdate &&
+      !runtime.stoppedByOperator &&
+      stopReason !== 'end_turn' &&
+      error === undefined
     const event: TurnEnd = {
-      retrying: retry || signInHold,
+      retrying: retry || signInHold || resumesAfterUpdate,
       started: !keepQueued,
       sessionId,
       origins: turn?.origins ?? [],
       stopReason,
       error: error ?? null,
       finalMessage,
+      ...((this.restarting || this.quitting) &&
+        (stopReason === 'cancelled' || error !== undefined) && { shutdown: true as const }),
       ...(runtime.backgroundLimitPending
         ? { stoppedWork: (runtime.backgroundLimitWork ?? []).map(stoppedWorkLine).filter(Boolean) }
         : {})
@@ -4277,7 +4781,7 @@ export class SessionManager {
       !runtime.held &&
       this.nextQueued(sessionId, turn?.pendingIds)
     const status =
-      retryPending || signInHold
+      retryPending || signInHold || (resumesAfterUpdate && !this.quickReplies.restored(sessionId))
         ? 'queued'
         : error !== undefined
           ? 'error'
@@ -4287,16 +4791,19 @@ export class SessionManager {
               ? 'running'
               : 'idle'
     const previous = this.session(sessionId).status
-    const imagesNotKept =
-      error !== undefined &&
-      !keepQueued &&
-      this.deps.store.read((state) =>
-        state.pendingPrompts.some(
-          (prompt) => turn?.pendingIds.includes(prompt.id) && prompt.images.length > 0
-        )
-      )
+    const failedAction =
+      error !== undefined && !retry && !signInHold && !keepQueued && turn?.pendingIds.length
+        ? failedTurnAction(turn)
+        : null
     this.deps.store.update((draft) => {
-      if (!keepQueued)
+      if (failedAction) {
+        dropFailedTurn(draft, sessionId)
+        sessionIn(draft, sessionId).failedTurn = { id: randomUUID(), action: failedAction }
+      }
+      if (failedAction === 'resend') {
+        for (const prompt of draft.pendingPrompts)
+          if (turn?.pendingIds.includes(prompt.id)) prompt.status = 'failed'
+      } else if (!keepQueued)
         draft.pendingPrompts = draft.pendingPrompts.filter(
           ({ id }) => !turn?.pendingIds.includes(id)
         )
@@ -4304,9 +4811,9 @@ export class SessionManager {
       applyStatus(session, status)
       if (stopReason === 'end_turn') session.unread = true
     })
+    if (!keepQueued) this.dropWaitingAnswerImages(sessionId)
     if (error !== undefined && !retry && this.recovery.has(sessionId))
       this.recovery.clear(sessionId)
-    if (imagesNotKept) this.notice(sessionId, t('images.notKept'))
     if (status !== previous)
       this.emitStatus(
         sessionId,
@@ -4411,6 +4918,13 @@ export class SessionManager {
       })
     let started = false
     try {
+      const hold = this.startHolds.get(session.agent)
+      if (hold) {
+        runtime.onStartHeld?.()
+        if (runtime.takesOverFrom) this.runtimes.get(runtime.takesOverFrom)?.onStartHeld?.()
+        await trace.time('update', () => hold)
+        this.assertNotQuitting()
+      }
       await trace.time('chat', () => this.loadChat(sessionId))
       if (runtime.transcript.view().length > 0) trace.shown()
       const keys = [...new Set([accountKey(session), ...(nested ? [nested.id] : [])])].sort()
@@ -4458,7 +4972,7 @@ export class SessionManager {
       this.publishRunningPolicy(sessionId)
       this.clearStartNotice(sessionId)
       this.deps.emit({ type: 'session-capabilities', sessionId, steering: supportsSteering(acp) })
-      this.showLaunch(sessionId, launched, launch.skippedMcp, historyNotice)
+      this.showLaunch(sessionId, launched, launch, historyNotice)
       if (!runtime.turn && !options.historyOnly) {
         // A prompt left queued by an earlier start that failed goes out now; dispatch shows its
         // own failures on the session.
@@ -4533,11 +5047,12 @@ export class SessionManager {
     const current = (): boolean => runtime.acp === acp || runtime.starting?.acp === acp
     const acp = await trace.time('spawn', () =>
       AcpSession.spawn({
-        onSpawn: (record) => rememberAgentProcess(this.deps.store, record),
+        onRecord: (record) => rememberAgentProcess(this.deps.store, record),
         onStopped: (record) => forgetAgentProcess(this.deps.store, record),
         kind: session.agent,
         cwd: byId(state.tasks, session.taskId, 'task').worktreePath,
         pathValue: launch.env.PATH ?? '',
+        nodeRunner: this.deps.nodeRunner,
         baseEnv: launch.env,
         onQuestion: (request, signal) =>
           current()
@@ -4585,7 +5100,7 @@ export class SessionManager {
   private showLaunch(
     sessionId: string,
     launched: Launched,
-    skippedMcp: SessionLaunch['skippedMcp'],
+    { skippedMcp, missingSecrets }: Pick<SessionLaunch, 'skippedMcp' | 'missingSecrets'>,
     historyNotice?: string
   ): void {
     const runtime = this.runtime(sessionId)
@@ -4595,6 +5110,9 @@ export class SessionManager {
     this.emitIdentity(sessionId)
     for (const { name, reason } of skippedMcp) {
       runtime.transcript.notice(t('chat.mcpSkipped', { name, reason }))
+    }
+    for (const { name, reason } of missingSecrets) {
+      runtime.transcript.notice(t('chat.secretMissing', { name, reason }))
     }
     if (historyNotice) runtime.transcript.notice(historyNotice)
   }
@@ -4660,9 +5178,15 @@ export class SessionManager {
       }
     }
     if (!resumed) {
-      const created = await trace.time('new', () =>
-        acp.newSession(meta, launch.mcpServers, systemPrompt)
-      )
+      const { fork } = runtime
+      if (fork && !acp.canFork)
+        throw new LocalizedError('errors.fork.unsupported', { agent: t(`vendor.${session.agent}`) })
+      const created = fork
+        ? await trace.time('fork', () =>
+            acp.forkSession(fork.from, { ...meta, ...fork.meta }, launch.mcpServers, systemPrompt)
+          )
+        : await trace.time('new', () => acp.newSession(meta, launch.mcpServers, systemPrompt))
+      delete runtime.fork
       this.storeConfigOptions(sessionId, created.configOptions)
       this.deps.store.update((draft) => {
         const stored = sessionIn(draft, sessionId)
@@ -4840,6 +5364,7 @@ export class SessionManager {
     const session = this.brief(sessionId)
     const rootId = session.acpSessionId
     const { update } = envelope
+    if (envelope.sessionId === rootId && this.handleAgentCompaction(sessionId, update)) return
     if (
       !runtime.transcript.isReplaying &&
       envelope.sessionId === rootId &&
@@ -4855,8 +5380,10 @@ export class SessionManager {
       (update.sessionUpdate === 'agent_message_chunk' ||
         update.sessionUpdate === 'agent_thought_chunk' ||
         update.sessionUpdate === 'tool_call')
-    )
+    ) {
       this.quickReplies.dismiss(sessionId)
+      this.clearRetry(sessionId)
+    }
     if (session.agent === 'claude' && !isAirUpdate(update) && isAutoFallbackLine(update)) return
     if (session.agent === 'claude' && !runtime.transcript.isReplaying && '_meta' in update)
       this.deps.limits?.observeLiveEvent(this.limitId(session), update._meta)
@@ -4950,6 +5477,19 @@ export class SessionManager {
         return
       }
       case 'session_info_update': {
+        const retry = retryNoticeOf(session.agent, update._meta)
+        if (
+          retry &&
+          envelope.sessionId === rootId &&
+          !runtime.transcript.isReplaying &&
+          runtime.turn
+        )
+          this.setActivity(sessionId, {
+            retry: {
+              ...retry,
+              since: this.liveActivities.get(sessionId)?.retry?.since ?? new Date().toISOString()
+            }
+          })
         const goal = goalSnapshotOf(update._meta)
         if (goal !== undefined) {
           const previous = session.goal
@@ -4976,10 +5516,34 @@ export class SessionManager {
               ? 'restart'
               : this.liveActivities.get(sessionId)?.switchingAccount
                 ? 'account-switch'
-                : 'operator'
+                : this.updating.has(session.agent)
+                  ? 'update'
+                  : 'operator'
           }
         )
     }
+  }
+
+  // An agent compacts an idle chat with a turn of its own that Moly never prompted and that ends
+  // with no TurnEnd. It is shown and nothing else: no status, limit, switch or operator-wait signal.
+  private handleAgentCompaction(sessionId: string, update: UpdateEnvelope['update']): boolean {
+    const runtime = this.runtime(sessionId)
+    if (
+      runtime.transcript.isReplaying ||
+      (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') ||
+      !isContextCompaction(update._meta)
+    )
+      return false
+    const compactions = runtime.agentCompactions
+    if (!compactions.has(update.toolCallId)) {
+      if (runtime.turn || this.rootTurnActive(sessionId)) return false
+      compactions.add(update.toolCallId)
+    }
+    runtime.transcript.addAgentCompaction(update)
+    if (update.status === 'completed' || update.status === 'failed')
+      compactions.delete(update.toolCallId)
+    if (!runtime.turn) this.armReaper(sessionId)
+    return true
   }
 
   private onBackgroundUpdate(sessionId: string, rootId: string, envelope: AirEnvelope): void {
@@ -5448,6 +6012,7 @@ export class SessionManager {
       ? this.disposeAdapter(sessionId, adapter)
       : (runtime.stopping ?? Promise.resolve())
     runtime.acp = null
+    runtime.outdated = null
     runtime.configOptions = []
     runtime.appliedMode = null
     runtime.confirmedPolicy = null
@@ -5455,12 +6020,14 @@ export class SessionManager {
     runtime.fallbackNoticed = false
     this.deps.emit({ type: 'session-options', sessionId, options: [] })
     this.endActivity(sessionId)
+    this.clearRetry(sessionId)
     this.dropPermissions(sessionId)
     this.saveDormantTranscript(sessionId)
     return disposed
   }
 
   private endActivity(sessionId: string): void {
+    this.runtime(sessionId).agentCompactions.clear()
     if (this.runtime(sessionId).activity.disconnect()) {
       this.publishBackground(sessionId)
     }
@@ -5490,7 +6057,7 @@ export class SessionManager {
     clearReaper(runtime)
     if (!reapable(runtime)) return
     const minutes = this.deps.store.read((state) => state.settings.idleReaperMinutes)
-    const delay = Math.min(minutes * 60_000, MAX_TIMER_MS)
+    const delay = runtime.acp === runtime.outdated ? 0 : Math.min(minutes * 60_000, MAX_TIMER_MS)
     const armedFor = runtime.acp
     runtime.reaper = setTimeout(() => {
       runtime.reaper = null
@@ -5627,6 +6194,10 @@ export class SessionManager {
     this.deps.emit({ type: 'session-activity', sessionId, activity })
   }
 
+  private clearRetry(sessionId: string): void {
+    if (this.liveActivities.get(sessionId)?.retry) this.setActivity(sessionId, { retry: undefined })
+  }
+
   private setSwitching(sessionId: string, label?: string): void {
     this.setActivity(sessionId, {
       switchingAccount: label,
@@ -5648,7 +6219,8 @@ export class SessionManager {
   }
 
   private emitStatus(sessionId: string, status: SessionStatus, error?: string): void {
-    if (status !== 'running') this.setActivity(sessionId, { turnStartedAt: undefined })
+    if (status !== 'running')
+      this.setActivity(sessionId, { turnStartedAt: undefined, retry: undefined })
     const sessions = this.deps.store.read((state) => state.sessions)
     const session = sessions.find(({ id }) => id === sessionId)
     if (session) {
@@ -5763,9 +6335,12 @@ export class SessionManager {
         chain: Promise.resolve(),
         turn: null,
         reaper: null,
+        resumesAfterUpdate: false,
+        outdated: null,
         activity: new BackgroundActivity(),
         steering: new Set(),
         questions: new Set(),
+        agentCompactions: new Set(),
         permissionEpoch: 0
       }
       this.runtimes.set(sessionId, runtime)
@@ -5874,6 +6449,7 @@ function buildSession(
     pausedUntil: null,
     limitHit: null,
     signInWait: null,
+    failedTurn: null,
     acpSessionId: null,
     hasRunTurn: false,
     promptOrigins: [],
@@ -5919,6 +6495,7 @@ function reapable(runtime: Runtime): boolean {
   return (
     !runtime.activity.live &&
     !runtime.turn &&
+    runtime.agentCompactions.size === 0 &&
     runtime.steering.size === 0 &&
     runtime.idleWaiters.length === 0 &&
     !runtime.idleWaiterRunning

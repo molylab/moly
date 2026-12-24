@@ -59,10 +59,11 @@ const TIMEOUT_MS = 600_000
 export interface AccountServiceDeps {
   store: StateStore
   emit: (event: MolyEvent) => void
+  forgetLimitHistory: (accountId: string) => void
   pathValue: () => Promise<string>
   isInUse: (accountId: string) => boolean
   shellEnv: () => Promise<NodeJS.ProcessEnv>
-  openUrl: (url: string) => Promise<void>
+  openUrl: (url: string) => Promise<unknown>
   copyText: (text: string) => void
   // 'check' comes from a health check, which can read a login the service refuses as fine;
   // 'signIn' from a sign-in finished in Moly.
@@ -300,6 +301,7 @@ export class AccountService {
     this.publishHealth()
     // A state file that still named the account would point at a deleted folder after a restart.
     await this.deps.store.flush()
+    this.deps.forgetLimitHistory(id)
     await removeUnusedAccountDir(folder).catch((error: unknown) => {
       throw new Error(t('errors.accountFolderRemoveFailed', { reason: messageOf(error) }), {
         cause: error

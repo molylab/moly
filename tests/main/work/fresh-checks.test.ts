@@ -12,7 +12,7 @@ import {
   staleCheckers,
   stepWaiting
 } from '../../../src/main/work/fresh-checks'
-import { MAX_NUDGES } from '../../../src/main/work/nudge-policy'
+import { MAX_NUDGES } from '../../../src/shared/work-step-state'
 import { markBuilt, emptyChecks, reportCheck, startWork } from '../../../src/main/work/work-items'
 import { defaultState } from '../../../src/main/store'
 import { t } from '../../../src/renderer/src/strings/t'
@@ -44,6 +44,7 @@ function stateWith(sessions: Session[]): AppState {
       name: 'Repo',
       slug: 'repo',
       repoPath: '/repo',
+      secrets: [],
       overrides: {}
     }
   ]

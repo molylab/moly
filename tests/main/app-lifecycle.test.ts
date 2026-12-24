@@ -52,11 +52,14 @@ vi.mock('electron', async () => {
     whenReady: async () => {},
     setPath: vi.fn(),
     getPath: () => '/tmp/moly-test',
+    getName: () => 'Moly',
+    setName: vi.fn(),
     getVersion: () => '0.0.0',
     getAppPath: () => '.',
     getLocale: () => 'en-US',
     getPreferredSystemLanguages: () => ['en-US'],
     requestSingleInstanceLock: () => true,
+    setAboutPanelOptions: vi.fn(),
     quit: h.quit,
     relaunch: h.relaunch,
     dock: { hide: vi.fn(), setBadge: vi.fn() }
@@ -178,6 +181,16 @@ vi.mock('../../src/main/preview/cdp/preview-leases', () => ({
 vi.mock('../../src/main/selfcheck/service', () => ({
   CliCheckService: class {
     cancel = h.cancel
+  }
+}))
+// The real updater would look up and run the machine's own Claude Code and Codex.
+vi.mock('../../src/main/agents/cli-updater', () => ({
+  pausedAgent: () => null,
+  CliUpdater: class {
+    start = vi.fn(async () => {})
+    sessionsChanged = vi.fn()
+    lookAtInstalled = vi.fn(async () => {})
+    dispose = vi.fn(async () => {})
   }
 }))
 vi.mock('../../src/main/comms/loopback-server', () => ({

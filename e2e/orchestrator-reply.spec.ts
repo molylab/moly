@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { defaultState } from '../src/main/store'
 import { t } from '../src/renderer/src/strings/t'
-import { close, launch, openOrchestrator } from './launch'
+import { askMe, close, launch, openOrchestrator } from './launch'
 
 async function seedProject(dir: string): Promise<void> {
   const state = defaultState()
@@ -14,6 +14,7 @@ async function seedProject(dir: string): Promise<void> {
     name: 'notes-app',
     slug: 'notes-app',
     repoPath: realpathSync(join(dir, 'notes-app')),
+    secrets: [],
     overrides: {}
   })
   await mkdir(join(dir, 'user-data'), { recursive: true })
@@ -25,6 +26,7 @@ test("a session's reply given to the orchestrator becomes one goal its planner p
   const { page } = launched
   try {
     await openOrchestrator(page)
+    await askMe(page)
     const transcript = page.getByRole('region', { name: t('chat.transcript') })
     const give = transcript.getByRole('button', { name: t('chat.giveToOrchestrator') })
     // The fake agent echoes the prompt back as its reply.
@@ -61,7 +63,7 @@ test("a session's reply given to the orchestrator becomes one goal its planner p
         (await window.moly.getOrchestrator('project')).goals.map(({ text, source, plan }) => ({
           text,
           source,
-          planned: plan.state !== 'planning'
+          plan: plan.state
         }))
       )
     const { sessions } = await page.evaluate(() => window.moly.getState())
@@ -70,7 +72,7 @@ test("a session's reply given to the orchestrator becomes one goal its planner p
       {
         text: 'echo: Add search [3]',
         source: { kind: 'session', sessionId, sessionTitle },
-        planned: true
+        plan: 'proposed'
       }
     ])
   } finally {

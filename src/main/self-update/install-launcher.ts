@@ -3,13 +3,13 @@ import { once } from 'node:events'
 import { mkdir, rm } from 'node:fs/promises'
 import { t } from '../../renderer/src/strings/t'
 import { messageOf } from '../../shared/errors'
-import type { OrchestratorEvent } from '../../shared/orchestrator/state'
 import { exists } from '../errno'
 import { helperRunning, installOps, readJournal } from './install-ops'
 import {
   INSTALL_STEPS,
   installLayout,
   installReport,
+  type InstallReport,
   journalFile,
   recovery,
   rollBack,
@@ -43,6 +43,7 @@ export async function beginInstall(
 ): Promise<void> {
   const { work } = o.paths
   await mkdir(work, { recursive: true })
+  await dropEarlierKept(work, o.paths)
   const journal: Journal = {
     commit: o.commit,
     paths: o.paths,
@@ -64,11 +65,21 @@ export async function beginInstall(
 export async function installOutcome(
   done: Extract<Recovery, { kind: 'rolled-back' | 'stuck' }>,
   at: string
-): Promise<{ message: string; event: OrchestratorEvent }> {
+): Promise<InstallReport> {
   const { work } = done.journal.paths
   if (done.kind === 'stuck') await rm(journalFile(work), { force: true })
   else await rm(work, { recursive: true, force: true })
   return installReport(done, at)
+}
+
+// A new install replaces the state copy, so the app an earlier install kept can no longer be gone
+// back to. One kept under the same name is replaced by the helper; one kept under an earlier name
+// would stay hidden beside the app for good.
+async function dropEarlierKept(work: string, paths: InstallPaths): Promise<void> {
+  const earlier = await readJournal(work)
+  if (earlier?.phase !== 'installed') return
+  const { kept } = installLayout(earlier.paths)
+  if (kept !== installLayout(paths).kept) await rm(kept, { recursive: true, force: true })
 }
 
 // The install the author can go back from: one that finished and still has the previous app and

@@ -11,6 +11,9 @@ import type {
   About,
   AppState,
   FilesInTheWay,
+  PendingPrompt,
+  ReleaseUpdate,
+  Session,
   SessionWork,
   TicketSourceSetup,
   WorkChecks
@@ -20,6 +23,7 @@ import { errorMessage } from './format'
 import { fittedWidth, placeMenu, type MenuPlacement } from './popover-placement'
 import { visibleNeedsYou } from './needs-you'
 import { boardPulls, type BoardPulls } from './pull-requests'
+import type { FlowEvidence } from './skill-flow-item'
 import { run, useMoly } from './store'
 
 const CLOCK_MS = 30_000
@@ -31,6 +35,19 @@ export function useNow(intervalMs = CLOCK_MS): Date {
     return () => clearInterval(timer)
   }, [intervalMs])
   return now
+}
+
+const NO_SESSIONS: Session[] = []
+const NO_PROMPTS: PendingPrompt[] = []
+
+// What the builder's open steps are judged on, with a clock of its own that ticks once a minute.
+export function useFlowEvidence(builder: Session): FlowEvidence
+export function useFlowEvidence(builder: Session | undefined): FlowEvidence | null
+export function useFlowEvidence(builder: Session | undefined): FlowEvidence | null {
+  const sessions = useMoly((store) => store.state?.sessions ?? NO_SESSIONS)
+  const pendingPrompts = useMoly((store) => store.state?.pendingPrompts ?? NO_PROMPTS)
+  const now = useNow(60_000).getTime()
+  return builder ? { sessions, pendingPrompts, builder, now } : null
 }
 
 export function useBoardModel(state: AppState, lastLine: Record<string, string>): BoardModel {
@@ -181,6 +198,19 @@ export function useAbout(): About | null {
     run(window.moly.getAbout().then(setAbout))
   }, [])
   return about
+}
+
+// An event that lands before the first read is newer, so the read never replaces it.
+export function useReleaseUpdate(): ReleaseUpdate | null {
+  const [update, setUpdate] = useState<ReleaseUpdate | null>(null)
+  useEffect(() => {
+    const off = window.moly.onEvent((event) => {
+      if (event.type === 'release-update') setUpdate(event.update)
+    })
+    run(window.moly.releaseUpdate().then((read) => setUpdate((known) => known ?? read)))
+    return off
+  }, [])
+  return update
 }
 
 // Checks a space's ticket source again whenever `key` changes; loading lasts until the reply for

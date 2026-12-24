@@ -11,6 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StateStore } from '../../src/main/store'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { PreviewManager } from '../../src/main/preview/preview-manager'
+import { appendStartLog } from '../../src/main/start-log'
+
+vi.mock('../../src/main/start-log', () => ({ appendStartLog: vi.fn() }))
 
 vi.mock('electron', () => ({
   shell: { openExternal: vi.fn().mockResolvedValue(undefined) },
@@ -80,6 +83,7 @@ describe('preview devices', () => {
         name: id,
         slug: id,
         repoPath: '/repo',
+        secrets: [],
         overrides: {}
       }))
       s.tasks = [taskOf('one', { projectId: 'a' })]
@@ -177,6 +181,9 @@ describe('preview devices', () => {
         'Only http and https pages open in the browser'
       )
       expect(shell.openExternal).not.toHaveBeenCalled()
+      expect(vi.mocked(appendStartLog).mock.lastCall?.[0]).toMatch(
+        / open feature=preview kind=web-link app=unknown outcome=failed$/
+      )
     }
   )
   it('propagates external browser failures', async () => {

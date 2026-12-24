@@ -6,9 +6,11 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     file: 'Файл',
     close: 'Закрити',
     safeReload: 'Безпечне перезавантаження',
-    label: 'Меню Moly Lab',
+    label: 'Меню Moly',
     whatsNew: 'Що нового',
-    quit: 'Вийти з Moly Lab'
+    about: 'Про Moly',
+    hide: 'Сховати Moly',
+    quit: 'Вийти з Moly'
   },
   diagnostics: {
     commands: {
@@ -28,19 +30,19 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     export: 'Експортувати діагностику',
     menu: 'Експортувати діагностику…',
     show: 'Показати в теці',
-    help: 'Зберігає один zip у «Завантаження»: журнали Moly Lab, збірку, відомості про цей комп’ютер і знайдені програми. Без тек облікових записів і без чатів; відомі формати токенів видаляються. Перегляньте його перед надсиланням.',
+    help: 'Зберігає один zip у «Завантаження»: журнали Moly, збірку, відомості про цей комп’ютер і знайдені програми. Без тек облікових записів і без чатів; відомі формати токенів видаляються. Перегляньте його перед надсиланням.',
     saved: 'Збережено: {file}.',
     failed: 'Не вдалося зберегти діагностику в {folder}: {reason}',
     timedOut: 'час очікування вичерпано',
     readme: [
-      'Діагностика Moly Lab',
+      'Діагностика Moly',
       '',
-      'Цей zip допомагає інженеру зрозуміти, чому Moly Lab працювала неправильно на цьому комп’ютері. У ньому:',
-      '- build.json: збірка Moly Lab і версії Electron, Chrome та Node в ній',
-      '- system.json: версія системи, процесор, мова, пам’ять, екрани та власні теки Moly Lab',
+      'Цей zip допомагає інженеру зрозуміти, чому Moly працювала неправильно на цьому комп’ютері. У ньому:',
+      '- build.json: збірка Moly і версії Electron, Chrome та Node в ній',
+      '- system.json: версія системи, процесор, мова, пам’ять, екрани та власні теки Moly',
       '- environment.json: теки в PATH, кілька змінних, які кажуть, де шукати програми, та імена всіх інших змінних без значень',
-      '- programs.json: де Moly Lab знайшла claude, codex, grok, gh, git і Git Bash, їхні версії або чому не знайшла',
-      '- shims/: файли запуску, які пише Moly Lab, а також імена, розміри й дати всього іншого в цій теці',
+      '- programs.json: де Moly знайшла claude, codex, grok, gh, git і Git Bash, їхні версії або чому не знайшла',
+      '- shims/: файли запуску, які пише Moly, а також імена, розміри й дати всього іншого в цій теці',
       '- logs/: остання частина exit.log, start.log і restart-problems.jsonl; listing.json каже, яких не було або які не вдалося прочитати',
       '',
       'У ньому ніколи немає тек облікових записів, чатів, налаштувань, проєктів і збережених ключів. Відомі формати токенів замінено на [redacted].',
@@ -51,12 +53,13 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
   },
   app: {
     moly: 'Moly',
-    name: 'Moly Lab'
+    name: 'Moly'
   },
   palette: {
     conversations: 'У розмовах',
     session: '{agent} · {task}',
-    archivedSession: '{agent} · {task} · Архівна',
+    archived: 'В архіві',
+    untitled: 'Чат без назви',
     placeholder: 'Пошук або > для дій',
     recent: 'Недавні сесії',
     sessions: 'Сесії',
@@ -86,6 +89,11 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     openFolder: 'Відкрити папку',
     createNew: 'Створити новий проєкт',
     name: 'Назва проєкту',
+    shownName: 'Назва',
+    shownNameLine: 'Видно лише в Moly; тека зберігає свою назву.',
+    renameInvalid: 'Назва проєкту має містити від 1 до {max} символів',
+    renameUnreadable:
+      'Назва проєкту має містити видимий символ і не містити керівних символів напрямку тексту',
     location: 'Де створити',
     choose: 'Вибрати…',
     create: 'Створити',
@@ -98,7 +106,7 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
     folderCreateFailed:
       'Не вдається створити папку проєкту. Виберіть розташування, доступне для запису.',
     unsupportedPath:
-      'Moly Lab не може використати цю папку. Шляхи, що починаються з \\\\?\\ або \\\\.\\, не підтримуються; виберіть папку за її звичайним шляхом.',
+      'Moly не може використати цю папку. Шляхи, що починаються з \\\\?\\ або \\\\.\\, не підтримуються; виберіть папку за її звичайним шляхом.',
     createRepositoryHint: 'У цій папці буде створено репозиторій.',
     createRepository: 'Створити репозиторій і додати проєкт',
     commitTitle: 'Ім’я в комітах',
@@ -230,38 +238,82 @@ export const rest: Pick<Translation<'uk'>, KeysOf<'rest'>> = {
       few: '{count} повідомлення в черзі',
       many: '{count} повідомлень у черзі'
     },
-    installed: 'Встановлено нову версію',
-    restartNow: 'Перезапустити зараз',
-    checkFailed: 'Не вдалося перевірити встановлену версію Moly Lab.'
+    checkFailed: 'Не вдалося перевірити встановлену версію Moly.'
   },
   tray: {
-    open: 'Відкрити Moly Lab',
-    quit: 'Вийти з Moly Lab',
+    open: 'Відкрити Moly',
+    quit: 'Вийти з Moly',
     waiting: {
-      one: 'Moly Lab · {count} сесія чекає на вас',
-      few: 'Moly Lab · {count} сесії чекають на вас',
-      many: 'Moly Lab · {count} сесій чекають на вас'
+      one: 'Moly · {count} сесія чекає на вас',
+      few: 'Moly · {count} сесії чекають на вас',
+      many: 'Moly · {count} сесій чекають на вас'
+    }
+  },
+  star: {
+    give: 'Поставити зірку',
+    given: 'Зірку поставлено',
+    send: 'Надіслати',
+    sent: 'Надіслано',
+    later: 'Не зараз',
+    close: 'Закрити',
+    from: 'від @{login}',
+    accounts: 'Від якого акаунта',
+    unexpected: 'Не вдалося виконати дію. Спробуйте ще раз.',
+    failed: 'GitHub не прийняв зірку від @{login}. Перевірте вхід в акаунт і спробуйте ще раз.',
+    medal: {
+      title: 'Хто тут хороша собака?',
+      body: 'Відзначте Moly зіркою на GitHub: так її знайдуть інші.',
+      thanks: 'Moly хороша собака!',
+      thanksBody: 'Дякуємо, зірка вже на GitHub.'
+    },
+    catch: {
+      title: 'Moly не дістає до зірки',
+      body: 'Допоможіть їй: поставте Moly зірку на GitHub.',
+      thanks: 'Спіймала!',
+      thanksBody: 'Дякуємо, зірка вже на GitHub.'
+    },
+    sky: {
+      title: 'Тут бракує однієї зірки',
+      body: 'Поставте її на GitHub, і іншим буде легше знайти Moly.',
+      thanks: 'Тепер усі зірки на місці',
+      thanksBody: 'Дякуємо, ваша вже на GitHub.'
+    },
+    peek: {
+      title: 'Подобається Moly?',
+      body: 'Зірка на GitHub допомагає іншим її знайти.',
+      thanks: 'Дякуємо!',
+      thanksBody: 'Зірка вже на GitHub.'
+    },
+    fall: {
+      title: 'Спіймали зірку для Moly',
+      body: 'Надіслати її на GitHub?',
+      thanks: 'Полетіла на GitHub!',
+      thanksBody: 'Дякуємо за зірку.'
+    },
+    corner: {
+      title: 'Гав! Поставите мені зірку?',
+      body: 'На GitHub, один клік.',
+      thanks: 'Гав! Дякую!',
+      thanksBody: 'Зірка вже на GitHub.'
     }
   },
   quitOffer: {
     stopped: {
-      one: 'Робота зупинилася в {count} сесії під час закриття Moly Lab',
-      few: 'Робота зупинилася в {count} сесіях під час закриття Moly Lab',
-      many: 'Робота зупинилася в {count} сесіях під час закриття Moly Lab'
+      one: 'Робота зупинилася в {count} сесії під час закриття Moly',
+      few: 'Робота зупинилася в {count} сесіях під час закриття Moly',
+      many: 'Робота зупинилася в {count} сесіях під час закриття Moly'
     },
     resumeAll: 'Відновити все',
     notNow: 'Не зараз',
-    session: 'Тут робота зупинилася під час закриття Moly Lab',
+    session: 'Тут робота зупинилася під час закриття Moly',
     resume: 'Відновити'
   },
   restart: {
-    problems: 'Під час перезапуску Moly Lab виникли проблеми',
-    problemsSaveFailed:
-      'Moly Lab не вдалося зберегти ці проблеми перезапуску до наступного запуску',
-    problemsReadFailed:
-      'Moly Lab не вдалося прочитати або очистити проблеми останнього перезапуску',
-    title: 'Перезапуск Moly Lab',
-    quitTitle: 'Вихід із Moly Lab',
+    problems: 'Під час перезапуску Moly виникли проблеми',
+    problemsSaveFailed: 'Moly не вдалося зберегти ці проблеми перезапуску до наступного запуску',
+    problemsReadFailed: 'Moly не вдалося прочитати або очистити проблеми останнього перезапуску',
+    title: 'Перезапуск Moly',
+    quitTitle: 'Вихід із Moly',
     turns: {
       one: 'Чекаємо, поки завершиться {count} поточний хід (до {seconds} с)',
       few: 'Чекаємо, поки завершаться {count} поточні ходи (до {seconds} с)',

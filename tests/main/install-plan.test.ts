@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   advance,
   installReport,
+  stuck,
   installed,
+  installLayout,
+  journalSchema,
   recovery,
+  renamedInstall,
   rollBack,
   type Journal
 } from '../../src/main/self-update/install-plan'
@@ -88,26 +92,64 @@ describe('installReport', () => {
       installReport({ kind: 'rolled-back', journal: ended('rolled-back', 'It did not open.') }, AT)
     ).toEqual({
       message:
-        'Moly Lab did not install the update to c1 and put back the previous version and its state. It did not open.',
-      event: { type: 'update-rolled-back', commit: 'c1', reason: 'It did not open.', at: AT }
+        'Moly did not install the update to c1 and put back the previous version and its state. It did not open.',
+      event: { type: 'update-rolled-back', commit: 'c1', reason: 'It did not open.', at: AT },
+      failed: { commit: 'c1', reason: 'It did not open.' }
     })
   })
 
   it('tells and logs going back the author asked for, without a reason', () => {
     expect(installReport({ kind: 'rolled-back', journal: ended('rolled-back') }, AT)).toEqual({
       message:
-        'Moly Lab went back to the version before the update to c1, with the state from before that update.',
-      event: { type: 'update-rolled-back', commit: 'c1', at: AT }
+        'Moly went back to the version before the update to c1, with the state from before that update.',
+      event: { type: 'update-rolled-back', commit: 'c1', at: AT },
+      failed: null
     })
   })
 
+  it('counts no failed install when going back the author asked for gets stuck', () => {
+    const journal = stuck(rollBack({ ...fresh(), phase: 'installed', pending: [] }), 'disk full')
+    expect(installReport({ kind: 'stuck', journal }, AT).failed).toBeNull()
+  })
+
   it('tells where a stuck install left the previous app and logs it', () => {
-    const { message, event } = installReport(
+    const { message, event, failed } = installReport(
       { kind: 'stuck', journal: ended('stuck', 'disk full') },
       AT
     )
     expect(message).toContain('/Applications/Moly Lab (previous).app')
     expect(message).toContain('/Applications/.Moly Lab.previous.app')
     expect(event).toEqual({ type: 'update-stuck', commit: 'c1', reason: 'disk full', at: AT })
+    expect(failed).toEqual({ commit: 'c1', reason: 'disk full' })
+  })
+})
+
+describe('installLayout', () => {
+  it('keeps the previous app under its own name and stages the update under its own', () => {
+    const at = installLayout({
+      ...PATHS,
+      app: '/Applications/Moly.app',
+      replaced: '/Applications/Moly Lab.app',
+      update: '/state/updates/c1/Moly.app'
+    })
+    expect(at).toMatchObject({
+      staged: '/Applications/.Moly.new.app',
+      previous: '/Applications/Moly Lab (previous).app',
+      kept: '/Applications/.Moly Lab.previous.app'
+    })
+  })
+
+  it('reads a journal written before renamed builds, which names no replaced app', () => {
+    const journal = journalSchema.parse(JSON.parse(JSON.stringify(installed(after(6)))))
+    expect(journal.paths.replaced).toBeUndefined()
+    expect(installLayout(journal.paths).kept).toBe('/Applications/.Moly Lab.previous.app')
+  })
+})
+
+describe('renamedInstall', () => {
+  it('tells a build under another name from one that keeps it, ignoring case as APFS does', () => {
+    expect(renamedInstall({ app: '/A/Moly Lab.app' })).toBe(false)
+    expect(renamedInstall({ app: '/A/Moly.app', replaced: '/A/Moly Lab.app' })).toBe(true)
+    expect(renamedInstall({ app: '/A/MOLY.app', replaced: '/A/Moly.app' })).toBe(false)
   })
 })

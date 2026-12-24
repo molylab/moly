@@ -3,6 +3,15 @@ import { CommandStats } from './comms/command-stats'
 import { sessionKind } from './comms/session-kind'
 import { readSkillFlows } from './skills/skill-flows'
 import { InstalledBuild, readBuild } from './installed-build'
+import { limitUpdaterSilence } from './self-update/silent-requests'
+import { updateSource } from './self-update/update-source'
+import { releaseFeed } from './self-update/release-feed'
+import { RELEASE_CHECK_INTERVAL_MS, ReleaseUpdates } from './self-update/release-updates'
+import { forgetInstalled, leaveIntoRelease } from './self-update/release-exit'
+import { ranRelease } from './self-update/ran-release'
+import { macInstaller } from './self-update/mac-installer'
+import { windowsInstaller } from './self-update/windows-installer'
+import { FailedInstall } from './self-update/failed-install'
 import {
   MIN_WINDOW_HEIGHT,
   MIN_WINDOW_WIDTH,
@@ -20,8 +29,9 @@ import {
   type StopProblem
 } from './soft-restart'
 import { startSessionExpiry } from './session-expiry'
-import { EMPTY_IDENTITY } from '../shared/types'
+import { EMPTY_IDENTITY, SKILL_CHECK_INTERVAL_MS } from '../shared/types'
 import { spaceAgents, startableAgents } from '../shared/start-accounts'
+import { anyClashFixing, endClashFixesAtLaunch } from '../shared/local-merge'
 import { agentsSeeingSkills } from './skills/skill-reach'
 import type { Run } from '../shared/orchestrator/builders'
 import { gitIdentityEnv } from './git-env'
@@ -33,12 +43,14 @@ import { TaskChecks } from './work/task-checks'
 import { WorkTools } from './work/work-tools'
 import { WorkWatch } from './work/work-watch'
 import { placementService } from './skills/placement-service'
-import { scheduleSkillChecks } from './skills/update-schedule'
+import { scheduleChecks } from './check-schedule'
 import { lastOpenedSession } from '../shared/selection'
 import { openBrowserLink } from './open-browser-link'
 import { previewSessionIds } from '../shared/session-preview'
 import { LinearAccounts } from './linear/accounts'
 import { JiraAccounts } from './jira/accounts'
+import { ProjectSecrets } from './secrets/project-secrets'
+import { SecretRequests } from './secrets/secret-requests'
 import {
   app,
   clipboard,
@@ -57,8 +69,10 @@ import {
   screen,
   shell,
   Tray,
+  autoUpdater as systemUpdater,
   type NativeImage
 } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
@@ -66,8 +80,16 @@ import { platformArg, rendererPlatform } from '../shared/platform'
 import { platform, systemSupported } from './platform'
 import { startRefusal } from './start-refusal'
 import { platformSupport } from '../shared/platform-support'
-import { appendRotating } from './rotating-log'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendStartLog, startLogPath } from './start-log'
+import {
+  openExternalLogged,
+  openFolderLogged,
+  recordOpen,
+  showFileLogged,
+  UNKNOWN_APP
+} from './open-log'
+import { existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { agentLogTarget, claudeHomes } from './agents/agent-log'
 import { deleteGrokSession } from './grok/session-delete'
 import { listClaudeAccountDirs, removeClaudeLog } from './agents/claude-log'
@@ -77,25 +99,37 @@ import { openConversationIndex } from './conversations/conversation-index'
 import { registerConversationCommands } from './conversations/commands'
 import { shortCommit } from '../shared/commit'
 import type { OrchestratorEvent } from '../shared/orchestrator/state'
-import type { Journal } from './self-update/install-plan'
-import type { MolyEvent, PreviewState, ResolvedTheme, SettingsView } from '../shared/types'
+import { type InstallReport, renamedInstall, type Journal } from './self-update/install-plan'
+import type {
+  MolyEvent,
+  PreviewState,
+  ReadyUpdate,
+  ResolvedTheme,
+  SettingsView
+} from '../shared/types'
 import { setCopyPlatform, setLanguage, t, tEnglish } from '../renderer/src/strings/t'
 import { allowedHiggsfieldTool, finishedHiggsfieldResults } from '../shared/higgsfield'
 import { HiggsfieldConnections } from './higgsfield/connection'
 import { MEDIA_SCHEME } from './higgsfield/media'
 import { MediaStore } from './higgsfield/media-store'
 import { AccountService } from './accounts/account-service'
+import { GithubStar } from './github-star'
 import { ghAuthToken, renewClaudeSignIn } from './accounts/cli'
 import { recentGhTokens } from './accounts/recent-gh-tokens'
 import {
   findCliOnPath,
   findGitBashOnPath,
+  minimumVersion,
+  readCliVersion,
   requireCli,
   requireGh,
   resolvePackageBin
 } from './agents/adapters'
+import { processChannelRunner } from './agents/channel-runner'
 import type { CliCommand } from './agents/cli-command'
 import { CliInstallService } from './agents/cli-install'
+import { readOneCli } from './agents/cli-check'
+import { CliUpdater, pausedAgent } from './agents/cli-updater'
 import { installerCommand } from './agents/cli-installers'
 import { PromptImageStash } from './agents/prompt-images'
 import { SessionManager } from './agents/session-manager'
@@ -109,6 +143,7 @@ import { WINDOW_BACKGROUND, hideMenuBar, paintCaption, windowChrome } from './wi
 import { projectGitEnv } from './git-env'
 import type { LaunchDeps } from './launch'
 import { registerIpc } from './ipc'
+import { nodeRunner } from './process/node-runner'
 import { McpChanges } from './mcp-changes'
 import { migrateMcpState } from './mcp-migration'
 import { blockerHold, caffeinateHold, KeepAwake, sessionsKeepAwake } from './keep-awake'
@@ -122,6 +157,7 @@ import { setClaudeCredentials } from './secrets/claude-credentials'
 import { secretsFor } from './secrets/select'
 import { SwitchController } from './limits/switch-controller'
 import { SignInRecoveryController } from './accounts/sign-in-recovery-controller'
+import { LimitHistoryStore } from './limits/limit-history-store'
 import { LimitPause, PAUSE_TICK_MS } from './limits/limit-pause'
 import { sendWindowMessage } from './limits/window-message'
 import { LimitService } from './limits/limit-service'
@@ -147,6 +183,7 @@ import {
   localMergeAtTurnStart,
   type LocalMergeDeps
 } from './finish/local-merge'
+import { startIdlePull } from './finish/idle-pull'
 import { KeyedQueue } from './keyed-queue'
 import { stateReconciler } from './state-reconciler'
 import { FreezeExpiry } from './accounts/freeze-expiry'
@@ -173,6 +210,7 @@ import {
   clearRestartProblems
 } from './exit-log'
 import { appUserModelId, hideTestWindow, present, testHidden } from './presence'
+import { userDataFolder } from './user-data-folder'
 import { runStartup } from './startup'
 import { StartupQuit } from './startup-quit'
 import { showBoxOrLog } from './report-box'
@@ -202,8 +240,8 @@ import {
   type Helper
 } from './self-update/install-launcher'
 import { isQuiet, watchQuiet } from './self-update/quiet'
-import { APP_BUNDLE, installedApp } from './self-update/app-bundle'
-import { unlessCode } from './errno'
+import { installedApp, updateApp } from './self-update/app-bundle'
+import { exists } from './errno'
 import { installOnExit } from './self-update/install-on-exit'
 import { checkUpdateSignature } from './self-update/update-signature'
 import { keptLessons } from '../shared/orchestrator/summaries'
@@ -231,7 +269,7 @@ import { Picker } from './preview/picker/picker'
 import { ColorSchemeOverride } from './preview/color-scheme'
 import { PinBoard } from './frontend/pins'
 import { FrontendBatches } from './frontend/batch'
-import { FrontendTurns } from './frontend/frontend-turns'
+import { AgentTurns } from './checkpoints/agent-turns'
 import { ConsoleErrors } from './frontend/console-errors'
 import { DirectEdits } from './frontend/edit-session'
 import { ThemeService } from './theme'
@@ -344,9 +382,15 @@ function loadRenderer(window: BrowserWindow): Promise<void> {
     : window.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+const NODE_RUNNER = nodeRunner(
+  systemSupported && platform === 'mac',
+  app.isPackaged,
+  process.execPath
+)
+
 const INSTALL_HELPER: Helper = {
   script: join(__dirname, 'install-helper.js'),
-  execPath: process.execPath
+  execPath: NODE_RUNNER
 }
 
 interface SettledInstall {
@@ -354,12 +398,14 @@ interface SettledInstall {
   started: { marker: string; commit: string } | null
   message: string | null
   event: OrchestratorEvent | null
+  failed: InstallReport['failed']
 }
 
 // Runs before the state is read. A helper still installing keeps this copy out; one that stopped
 // midway is started again to finish or undo the install; a finished rollback is told to the author.
+// Release copies do this too, as an earlier copy from source may have left the install unfinished.
 async function settleInstall(): Promise<'quit' | SettledInstall> {
-  const ready = { started: null, message: null, event: null }
+  const ready = { started: null, message: null, event: null, failed: null }
   // Only a packaged app is installed, and only where Moly updates itself; a start check runs on a
   // throwaway data folder.
   if (!app.isPackaged || !platformSupport(platform).selfUpdate || startCheckMarker) return ready
@@ -415,7 +461,7 @@ async function refuseStart(): Promise<boolean> {
   else {
     recordExit(refusal.message)
     const { response } = await dialog.showMessageBox(box)
-    if (link && response === 0) await shell.openExternal(link.url)
+    if (link && response === 0) await openExternalLogged('start-error', 'web-link', link.url)
   }
   app.exit(1)
   return true
@@ -426,6 +472,8 @@ async function start(): Promise<void> {
     contents.on('will-attach-webview', (event) => event.preventDefault())
   })
   await app.whenReady()
+  // Before anything shows the name: the Keychain name set at the bottom of this file lasts until ready.
+  app.setName(appName)
   if (await refuseStart()) return
   // The app bundle holds the camera and microphone entitlements for agents; its own pages never
   // capture, and Electron would otherwise grant them every media request.
@@ -471,7 +519,7 @@ async function start(): Promise<void> {
         : { platform },
     shimsDir: paths.shimsDir(),
     codexWrapperFile: paths.codexWrapper(),
-    policy: { runner: process.execPath, script: join(__dirname, 'guard-policy.js') }
+    policy: { runner: NODE_RUNNER, script: join(__dirname, 'guard-policy.js') }
   }
   await installGuards({
     ...launchers,
@@ -540,6 +588,19 @@ async function start(): Promise<void> {
     failed: (error) => reportOnce(t('errors.windowPlaceNotSaved', { detail: messageOf(error) }))
   })
   let updatePreparer: UpdatePreparer | null = null
+  const failedInstall = new FailedInstall(join(paths.updatesDir(), 'install-failed'))
+  await failedInstall.load().catch((error: unknown) => reportOnce(messageOf(error)))
+  if (install.failed)
+    await failedInstall
+      .record(install.failed.commit, install.failed.reason)
+      .catch((error: unknown) => reportOnce(messageOf(error)))
+  const failedRelease = new FailedInstall(join(paths.updatesDir(), 'release-install-failed'))
+  const readyUpdate = (): ReadyUpdate | null => {
+    const ready = updatePreparer?.ready
+    if (!ready) return null
+    const failure = failedInstall.reasonFor(ready.commit)
+    return { shortCommit: shortCommit(ready.commit), tasks: ready.tasks, failure }
+  }
   const orchestrators = new Orchestrators({
     dir: paths.orchestratorsDir(),
     agentsOf: (projectId) => spaceAgents(store.get(), projectId),
@@ -556,8 +617,12 @@ async function start(): Promise<void> {
       orchestrators.dispatch(projectId, event)
   }
   if (install.event) logUpdate(install.event)
-  // Only a packaged app has an installed copy to update.
-  if (app.isPackaged && platformSupport(platform).selfUpdate) {
+  const updates = updateSource({
+    packaged: app.isPackaged,
+    release: RUNNING_BUILD.release === true,
+    selfUpdate: platformSupport(platform).selfUpdate
+  })
+  if (updates === 'source') {
     const runningApp = installedApp(process.execPath)
     updatePreparer = new UpdatePreparer({
       running: RUNNING_COMMIT,
@@ -570,7 +635,7 @@ async function start(): Promise<void> {
       env: async () => cleanAmbientEnv(await resolveShellEnv()),
       prepare: (job) => prepareUpdate({ ...job, runningApp }),
       report: reportOnce,
-      offered: (tasks) => emit({ type: 'update-ready', tasks })
+      offered: () => emit({ type: 'update-ready', update: readyUpdate() })
     })
   }
   const linearAccounts = new LinearAccounts({
@@ -587,26 +652,22 @@ async function start(): Promise<void> {
     store,
     refreshIdentities: () => manager.refreshIdentities()
   })
+  const projectSecrets = new ProjectSecrets({
+    store,
+    refreshIdentities: () => manager.refreshIdentities()
+  })
   const keepAwake = new KeepAwake({
     hold: platform === 'windows' ? blockerHold(powerSaveBlocker) : caffeinateHold(spawnProcess),
     onError: reportOnce
   })
   keepAwake.setMode(store.get().settings.keepAwake)
-  const startLog = join(paths.userData(), 'start.log')
-  // Synchronous, so the line of a lid restore on Quit is written before Moly exits.
-  const appendStartLog = (line: string): void => {
-    try {
-      appendRotating(startLog, `${line}\n`, 0o600)
-    } catch (error) {
-      console.error(t('errors.startLogFailed'), error)
-    }
-  }
   const lidHold = systemLidHold({
     platform,
     // Whole ms, as a holder file and the watchdog's arguments hold the start.
     self: { pid: process.pid, startedAt: Math.round(Date.now() - process.uptime() * 1000) },
     watchdogScript: join(__dirname, 'lid-watchdog.js'),
-    startLog,
+    nodeRunner: NODE_RUNNER,
+    startLog: startLogPath(),
     writeLog: appendStartLog,
     powerSource: () => (powerMonitor.isOnBatteryPower() ? 'dc' : 'ac'),
     publish: (status) => emit({ type: 'lid-status', status }),
@@ -828,7 +889,7 @@ async function start(): Promise<void> {
     measure: () => measureStorage(diskFs, folders.measure),
     places: folders.places,
     openTargets: folders.open,
-    openPath: (path) => shell.openPath(path),
+    openPath: (path) => openFolderLogged('storage', path),
     stuckDeletes: () =>
       held?.stuck().map((path) => withTilde(path, paths.realHome(), platform)) ?? [],
     emit: (report) => emit({ type: 'storage', report })
@@ -890,6 +951,7 @@ async function start(): Promise<void> {
     emit,
     gitEnv,
     launchDeps,
+    nodeRunner: NODE_RUNNER,
     startLog: appendStartLog
   })
   if (platform === 'mac') {
@@ -912,7 +974,8 @@ async function start(): Promise<void> {
     tokens: previewTokens,
     port: loopback.port,
     launcherPath: join(__dirname, 'preview-driver-launcher.js'),
-    binPath: resolvePackageBin('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js')
+    binPath: resolvePackageBin('chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'),
+    nodePath: NODE_RUNNER
   }
   const previewLeases = new PreviewLeases({
     onChange: (sessionId, holder) => previews.setDriver(sessionId, holder)
@@ -955,7 +1018,7 @@ async function start(): Promise<void> {
   void outsideApps.reconcile(store.get().outsideApps.enabled)
   const higgsfield = new HiggsfieldConnections({
     store,
-    openBrowser: openBrowserLink,
+    openBrowser: (url) => openBrowserLink(url, 'sign-in'),
     changed: () => manager.refreshIdentities()
   })
   molylabMcp.registerRemoteTools({
@@ -987,7 +1050,18 @@ async function start(): Promise<void> {
     resumeElsewhere: (id) => switchController.resumeElsewhere(id)
   })
   const stopLimitPause = manager.onTurnEnd((event) => limitPause.onTurnEnd(event))
+  const limitHistory = new LimitHistoryStore({
+    file: paths.limitHistoryFile(),
+    accountIds: () => store.get().aiAccounts.map(({ id }) => id),
+    report: reportOnce
+  })
+  await limitHistory.load()
   const stopLimitRecheck = limits.onUpdate(() => {
+    try {
+      limitHistory.record(limits.all())
+    } catch (error) {
+      reportOnce(messageOf(error))
+    }
     try {
       limitPause.recheck()
     } catch (error) {
@@ -1109,6 +1183,9 @@ async function start(): Promise<void> {
   const stopLocalMergeTurns = manager.onTurnEnd((event) => {
     void localMergeAtTurnEnd(localMerge, event)
   })
+  const stopIdlePull = startIdlePull(localMerge, (message) =>
+    console.error('Pulling the folder branch into an idle task failed', message)
+  )
   const stopOrchestratorStarts = manager.beforeDispatch(async (id) =>
     orchestratorWork.turnStarted(id)
   )
@@ -1160,7 +1237,7 @@ async function start(): Promise<void> {
     work: orchestratorWork,
     sessions: manager,
     readTicket: (projectId, key) => readLinearTicket({ store }, projectId, key),
-    readyCommit: () => updatePreparer?.readyCommit ?? null,
+    readyCommit: () => updatePreparer?.ready?.commit ?? null,
     softRestart: () => void quit.request('restart')
   })
   orchestratorTools.register(molylabMcp)
@@ -1173,14 +1250,17 @@ async function start(): Promise<void> {
     checks: manager.checks,
     stats: skillStats,
     sessions: manager,
-    placeInSpace: (spaceId, names) => skills.placeInSpace(spaceId, names)
+    checkers: checkSessions,
+    fixingTests: (builderId) => orchestratorWork.fixingTests(builderId),
+    placeInSpace: (spaceId, names) => skills.placeInSpace(spaceId, names),
+    itemChanged: (sessionId) => orchestratorWork.itemChanged(sessionId)
   })
   const workWatch = new WorkWatch({
     store,
     sessions: manager,
     gitEnv,
     continuing,
-    itemStuck: (sessionId) => orchestratorWork.itemStuck(sessionId)
+    itemStuck: (sessionId) => orchestratorWork.itemChanged(sessionId)
   })
   // After the switch controller, so a switch it starts at this turn end holds the nudge back.
   const stopWorkTurns = manager.onTurnEnd((event) => workWatch.turnEnded(event))
@@ -1255,6 +1335,7 @@ async function start(): Promise<void> {
     store,
     pathValue: resolveShellPath,
     freshPathValue: refreshShellPath,
+    nodeRunner: NODE_RUNNER,
     emit,
     molylabMcp
   })
@@ -1264,12 +1345,53 @@ async function start(): Promise<void> {
     refresh: (agent) => cliCheck.refresh(agent),
     emit
   })
+  // A test run starts the fake agent and must never touch the machine's real CLIs.
+  const cliUpdater = process.env['MOLY_AGENT_COMMAND']?.trim()
+    ? null
+    : new CliUpdater({
+        platform,
+        store,
+        runner: processChannelRunner(),
+        shellEnv: async () => ({
+          ...cleanAmbientEnv(await resolveShellEnv()),
+          PATH: await refreshShellPath()
+        }),
+        findCli: findCliOnPath,
+        readVersion: readCliVersion,
+        minimumVersion,
+        installedVersion: async (agent) =>
+          (await readOneCli(agent, await resolveShellPath())).version,
+        busy: (agent) =>
+          manager.agentBusy(agent) || cliCheck.isRunning() || cliInstall.installing(agent),
+        whenCliFree: async (agent) => {
+          await Promise.all([cliCheck.settled(), cliInstall.settled(agent)])
+        },
+        restartSessions: (agent, install, deadlineMs) =>
+          manager.restartAgentForUpdate(agent, install, deadlineMs),
+        holdStarts: (agent, settled, deadlineMs) => manager.holdStarts(agent, settled, deadlineMs),
+        refresh: (agent) => cliCheck.refresh(agent),
+        releaseAtIdle: (agent) => manager.releaseAtIdle(agent),
+        lockFolder: os.tmpdir(),
+        publish: (status) => emit({ type: 'cli-updates', status })
+      })
+  window.webContents.on('did-finish-load', () => {
+    if (cliUpdater) emit({ type: 'cli-updates', status: cliUpdater.status() })
+  })
+  // Not at a turn's end: its handlers run while the session still counts as busy.
+  lateObservers.push((event) => {
+    if (event.type === 'session-status' || event.type === 'background')
+      cliUpdater?.sessionsChanged()
+    const paused = store.read((state) => pausedAgent(event, state.sessions))
+    if (paused) void cliUpdater?.lookAtInstalled(paused)
+  })
+  void cliUpdater?.start()
   const accounts = new AccountService({
     shellEnv: resolveShellEnv,
-    openUrl: openBrowserLink,
+    openUrl: (url) => openBrowserLink(url, 'sign-in'),
     copyText: (text) => clipboard.writeText(text),
     store,
     emit,
+    forgetLimitHistory: (accountId) => limitHistory.forget(accountId),
     pathValue: resolveShellPath,
     isInUse: (accountId) => manager.isAccountInUse(accountId),
     signedInAgain: (accountId, source) => {
@@ -1302,7 +1424,7 @@ async function start(): Promise<void> {
   await accounts.recoverSignIn().catch((error: unknown) => {
     console.error('Cleaning up a sign-in a crash left failed', error)
   })
-  const frontendTurns = new FrontendTurns({
+  const agentTurns = new AgentTurns({
     store,
     sessions: manager,
     checkpointsDir: paths.checkpointsDir(),
@@ -1336,11 +1458,11 @@ async function start(): Promise<void> {
     batches
   })
   const stopTaskRemoval = manager.onTaskRemoved((taskId) => {
-    frontendTurns.forget(taskId).catch((error: unknown) => {
+    agentTurns.forget(taskId).catch((error: unknown) => {
       console.error("Removing a task's checkpoints failed", error)
     })
   })
-  frontendTurns.closeInterrupted()
+  agentTurns.closeInterrupted()
   const adviceFolders = {
     worktrees: paths.worktreeRoot(),
     accounts: paths.accountsRoot(),
@@ -1438,19 +1560,40 @@ async function start(): Promise<void> {
   })
   skillAgents.register(molylabMcp)
   molylabMcp.onRevoke((id) => skillAgents.cancelSession(id))
-  lateObservers.push((event) => {
-    if (event.type === 'state') skillAgents.reconcile()
+  const secretRequests = new SecretRequests({
+    state: () => store.get(),
+    secrets: projectSecrets,
+    emit,
+    deliver: (id, text) =>
+      manager.enqueue(id, { origin: 'message', text, startsTurn: true }).then(() => {})
   })
-  const skillChecks = scheduleSkillChecks(
-    async () => (await skills.api.readSkillUpdates()).mode,
-    skills.api.checkSkillUpdates,
-    (error) => console.error(t('skills.updatesFailed'), error)
-  )
+  secretRequests.register(molylabMcp)
+  molylabMcp.onRevoke((id) => secretRequests.cancelSession(id))
+  lateObservers.push((event) => {
+    if (event.type !== 'state') return
+    skillAgents.reconcile()
+    secretRequests.reconcile()
+  })
+  const skillChecks = scheduleChecks({
+    everyMs: SKILL_CHECK_INTERVAL_MS,
+    allowed: async () => (await skills.api.readSkillUpdates()).mode !== 'off',
+    check: skills.api.checkSkillUpdates,
+    onError: (error) => console.error(t('skills.updatesFailed'), error)
+  })
   powerMonitor.on('resume', skillChecks.wake)
+  const releaseUpdates = updates === 'release' ? await followReleases() : null
+  const releaseChecks =
+    releaseUpdates &&
+    scheduleChecks({
+      everyMs: RELEASE_CHECK_INTERVAL_MS,
+      check: () => releaseUpdates.check('schedule'),
+      onError: (error) => reportOnce(messageOf(error))
+    })
+  if (releaseChecks) powerMonitor.on('resume', releaseChecks.wake)
   const installedBuild = new InstalledBuild({
     running: RUNNING_BUILD,
     read: () => readBuild(join(app.getAppPath(), 'out/main/build.json')),
-    changed: () => emit({ type: 'installed-build', available: installedBuild.available }),
+    changed: () => emit({ type: 'installed-build', version: installedBuild.version }),
     report: (error) => reportOnce(messageOf(error))
   })
   const stopInstalledBuild = app.isPackaged
@@ -1507,18 +1650,15 @@ async function start(): Promise<void> {
     report: (error) => reportOnce(messageOf(error))
   })
   let unsentDraft = false
-  // Kept on disk: a failed start that relaunched the app must not be tried again by the new one.
-  const failedInstallFile = join(paths.updatesDir(), 'install-failed')
-  let failedInstall = await unlessCode('ENOENT', null, readFile(failedInstallFile, 'utf8')).catch(
-    (error: unknown) => {
-      reportOnce(messageOf(error))
-      return null
-    }
-  )
   const stopQuietWatch = watchQuiet({
     ready: () => {
-      const commit = updatePreparer?.readyCommit ?? null
-      return commit !== null && commit !== failedInstall && !quit.running
+      const commit = updatePreparer?.ready?.commit ?? null
+      return (
+        commit !== null &&
+        commit !== failedInstall.held &&
+        shortCommit(commit) !== store.get().molyUpdateLater &&
+        !quit.running
+      )
     },
     quiet: () =>
       isQuiet({
@@ -1551,7 +1691,7 @@ async function start(): Promise<void> {
   }
   const saveDiagnosticsFromMenu = async (): Promise<void> => {
     try {
-      shell.showItemInFolder(await saveDiagnostics())
+      showFileLogged('diagnostics', await saveDiagnostics())
     } catch (error) {
       await dialog.showMessageBox(window, {
         type: 'error',
@@ -1560,8 +1700,8 @@ async function start(): Promise<void> {
       })
     }
   }
-  // Only a packaged app is installed, so only it keeps a version to go back to.
-  const goBack = app.isPackaged ? goBackToPrevious : null
+  // Only an update from source keeps the version it replaced.
+  const goBack = updates === 'source' ? goBackToPrevious : null
   registerIpc({
     orchestrators,
     orchestratorWork,
@@ -1573,35 +1713,49 @@ async function start(): Promise<void> {
     softRestart: () => quit.request('restart'),
     quitApp: () => app.quit(),
     goBack,
+    release: updates === 'release',
     putLidBack: () => lidHold.putBack(),
     sleepSwitch,
-    installedVersion: () => installedBuild.available,
-    readyUpdateTasks: () => updatePreparer?.readyTasks ?? null,
+    installedVersion: () => installedBuild.version,
+    readyUpdate,
+    releaseUpdates,
+    retryMolyUpdate: () =>
+      releaseUpdates?.retry() ?? failedInstall.retry(() => quit.request('restart')),
     setUnsentDraft: (present) => {
       unsentDraft = present
     },
     skillAgents,
     skills,
     linearAccounts,
+    projectSecrets,
+    secretRequests,
     jiraAccounts,
     previews,
     colorScheme,
     pins,
-    frontendTurns,
+    agentTurns,
     batches,
     edits,
     consoleErrors,
     switchController,
     limitPause,
     limits,
+    limitHistory,
     storage,
     cleaner,
     store,
     manager,
     scheduler,
     accounts,
+    githubStar: new GithubStar({
+      store,
+      gh: findGh,
+      shellEnv: resolveShellEnv,
+      random: Math.random
+    }),
     cliCheck,
     cliInstall,
+    cliUpdater,
     mcp,
     shellEnv: resolveShellEnv,
     gitEnv,
@@ -1611,10 +1765,13 @@ async function start(): Promise<void> {
     diagnostics: {
       save: saveDiagnostics,
       show: (path) => {
-        if (savedDiagnostics.has(path)) shell.showItemInFolder(path)
+        if (savedDiagnostics.has(path)) showFileLogged('diagnostics', path)
+        else
+          recordOpen({ feature: 'diagnostics', kind: 'file', app: UNKNOWN_APP, outcome: 'failed' })
       }
     },
-    window
+    window,
+    nodeRunner: NODE_RUNNER
   })
   let shuttingDown = false
   let stopped = false
@@ -1623,6 +1780,38 @@ async function start(): Promise<void> {
     { powerMonitor, window, workRunning: () => manager.workingSessions().length > 0 },
     () => void quit.request('shutdown')
   )
+  function reportRelease(error: unknown): void {
+    recordExit(t('settings.releaseUpdate.log', { detail: messageOf(error) }), error)
+  }
+  async function followReleases(): Promise<ReleaseUpdates> {
+    limitUpdaterSilence()
+    store.update((state) => {
+      state.ranRelease = ranRelease(state.ranRelease, app.getVersion())
+    })
+    await failedRelease
+      .load()
+      .then(() => forgetInstalled(failedRelease, app.getVersion()))
+      .catch((error: unknown) => reportOnce(messageOf(error)))
+    const quitApp = (): void => app.quit()
+    return new ReleaseUpdates({
+      feed: releaseFeed(autoUpdater, {
+        config: join(app.getAppPath(), 'resources/app-update.yml'),
+        address: process.env['MOLY_UPDATE_FEED']
+      }),
+      installer:
+        platform === 'mac'
+          ? macInstaller({
+              system: systemUpdater,
+              quit: quitApp,
+              outliveWindows: () => app.on('window-all-closed', () => {}),
+              reopenFailed: (version, error) =>
+                failedRelease.record(version, messageOf(error)).catch(reportRelease)
+            })
+          : windowsInstaller({ running: process.execPath, quit: quitApp }),
+      failed: failedRelease,
+      changed: (update) => emit({ type: 'release-update', update })
+    })
+  }
   async function stop(): Promise<StopProblem[]> {
     const problems: StopProblem[] = []
     shuttingDown = true
@@ -1639,9 +1828,12 @@ async function start(): Promise<void> {
     agentNotes.dispose()
     stopAuthorTurns()
     skillChecks.stop()
+    releaseChecks?.stop()
     skillAgents.dispose()
+    secretRequests.dispose()
     skillUpdatesAbort.abort()
     powerMonitor.removeListener('resume', skillChecks.wake)
+    if (releaseChecks) powerMonitor.removeListener('resume', releaseChecks.wake)
     picker.disposeAll()
     previews.disposeAll()
     stopSessionExpiry()
@@ -1663,7 +1855,7 @@ async function start(): Promise<void> {
     stopSignInRecovery()
     stopTaskRemoval()
     consoleErrors.dispose()
-    frontendTurns.dispose()
+    agentTurns.dispose()
     edits.dispose()
     messenger.dispose()
     stopSpawnedNotifications()
@@ -1671,6 +1863,7 @@ async function start(): Promise<void> {
     stopFastStarts()
     stopLocalMergeStarts()
     stopLocalMergeTurns()
+    stopIdlePull()
     stopOrchestratorStarts()
     stopOrchestratorQuestions()
     stopWorkTurns()
@@ -1695,6 +1888,7 @@ async function start(): Promise<void> {
     const results = await Promise.allSettled([
       step('higgsfield', () => higgsfield.dispose()),
       step('skill-agents', () => skillAgents.drain()),
+      step('secret-requests', () => secretRequests.drain()),
       step('skills', () => skills.drain()),
       step('limits', () => limits.stop()),
       step('orchestrator-work', () => orchestratorWork.dispose()),
@@ -1704,6 +1898,7 @@ async function start(): Promise<void> {
       step('account-checks', () => accounts.stopHealthChecks()),
       step('self-check', () => cliCheck.cancel()),
       step('cli-install', () => cliInstall.dispose()),
+      step('cli-update', async () => cliUpdater?.dispose()),
       step('outside-apps', () => outsideApps.stop()),
       step('loopback', () => loopback.stop())
     ])
@@ -1741,6 +1936,7 @@ async function start(): Promise<void> {
       problems.push({ message: messageOf(error) })
     }
     await step('command-stats', () => commandStats.flush())
+    await step('limit-history', () => limitHistory.flush())
     try {
       await step('window', () => windowMemory.flush())
     } catch (error) {
@@ -1764,6 +1960,16 @@ async function start(): Promise<void> {
     stopped = true
     // Moly's own quit is never held, even when it comes while the app is still starting.
     startupQuit.release()
+    if (
+      releaseUpdates &&
+      (await leaveIntoRelease({
+        kind,
+        ready: releaseUpdates.ready,
+        failed: failedRelease,
+        report: reportRelease
+      }))
+    )
+      return
     // The helper opens the previous version or the update itself once this app is gone. Going back
     // takes the place of installing; a shutdown that took over the restart leaves the version in place.
     const handedOver = goingBack
@@ -1838,27 +2044,33 @@ async function start(): Promise<void> {
   async function installReadyUpdate(kind: ExitKind, problems: StopProblem[]): Promise<boolean> {
     const commit = installOnExit({
       kind,
-      ready: updatePreparer?.readyCommit ?? null,
-      failed: failedInstall,
+      ready: updatePreparer?.ready?.commit ?? null,
+      failed: failedInstall.held,
       problems
     })
     if (!commit) return false
-    const app = installedApp(process.execPath)
-    const update = join(paths.updatesDir(), commit, APP_BUNDLE)
+    const replaced = installedApp(process.execPath)
     try {
+      // A build under another name goes beside the running app under that name.
+      const update = await updateApp(join(paths.updatesDir(), commit))
+      const app = join(dirname(replaced), basename(update))
+      // Checked before the app quits, as the helper would only find out after it copied everything.
+      if (renamedInstall({ app, replaced }) && (await exists(app)))
+        throw new Error(t('orchestrator.update.install.nameTaken', { path: app }))
       // Checked here rather than when the update is prepared, so an update prepared by an older
       // version or copied in by hand is refused too.
-      await checkUpdateSignature({ app, update, commit })
+      await checkUpdateSignature({ app: replaced, update, commit })
       await beginInstall({
         commit,
         ...INSTALL_HELPER,
-        paths: { app, update, state: paths.userData(), work: paths.installDir() }
+        paths: { app, replaced, update, state: paths.userData(), work: paths.installDir() }
       })
+      // The helper is at work: a record that cannot be removed must not count as a failed install.
+      await failedInstall.clear().catch((error: unknown) => reportOnce(messageOf(error)))
       return true
     } catch (error) {
-      failedInstall = commit
-      await mkdir(paths.updatesDir(), { recursive: true })
-        .then(() => writeFile(failedInstallFile, commit))
+      await failedInstall
+        .record(commit, messageOf(error))
         .catch((writeError: unknown) => reportOnce(messageOf(writeError)))
       reportOnce(messageOf(error))
       return false
@@ -1898,7 +2110,7 @@ async function start(): Promise<void> {
     agentNotes.reconcile(sessionIds)
     devServers.reconcile(state)
     edits.reconcile(sessionIds)
-    frontendTurns.reconcile(sessionIds)
+    agentTurns.reconcile(sessionIds)
     previews.reconcile(sessionIds)
     previews.select(
       state.settings.boardSelected || !state.settings.spaceId
@@ -1932,7 +2144,9 @@ async function start(): Promise<void> {
     await store.flush().catch(() => undefined)
     window.webContents.reload()
   }
-  const showAppMenu = (): void =>
+  const showAppMenu = (): void => {
+    // Otherwise the About panel shows productName, kept because it names the data folder.
+    if (platform === 'mac') app.setAboutPanelOptions({ applicationName: t('app.name') })
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         appMenuTemplate(
@@ -1955,6 +2169,7 @@ async function start(): Promise<void> {
         )
       )
     )
+  }
   showAppMenu()
   if (platform === 'windows' && !hidden) {
     try {
@@ -2035,17 +2250,32 @@ async function start(): Promise<void> {
       hidden
     )
   }
+  // Read before resumeAfterLaunch clears it.
+  const closedByQuit = store.get().closedByQuit === true
+  // After the resume, failed or not: a fix no turn will end must still show its bar. Saved only
+  // when there is a fix to decide on.
+  const endStaleClashFixes = (): void => {
+    if (anyClashFixing(store.get()))
+      store.update((draft) => endClashFixesAtLaunch(draft, closedByQuit))
+  }
   // Resumed sessions report to the renderer, so they start once it has loaded.
   manager
     .resumeAfterLaunch()
-    .then(async () => {
-      await checkSessions.sweep()
-      if (quitting) return
-      await checkSessions.recover()
-      await orchestratorWork.reconcileAll(projectIds())
-      // A task saved while waiting sees no change of connection after a restart.
-      if (net.isOnline()) await orchestratorWork.connectionBack(projectIds())
-    })
+    .then(
+      async () => {
+        endStaleClashFixes()
+        await checkSessions.sweep()
+        if (quitting) return
+        await checkSessions.recover()
+        await orchestratorWork.reconcileAll(projectIds())
+        // A task saved while waiting sees no change of connection after a restart.
+        if (net.isOnline()) await orchestratorWork.connectionBack(projectIds())
+      },
+      (error: unknown) => {
+        endStaleClashFixes()
+        throw error
+      }
+    )
     .then(() => limitPause.tick())
     .catch((error: unknown) => {
       reportOnce(messageOf(error))
@@ -2065,12 +2295,22 @@ async function start(): Promise<void> {
   if (startupQuit.release()) void quit.request()
 }
 
-// A run from source keeps its own profile: on the installed app's it would share that app's state and
-// single-instance lock while paths.molyHome() gives it a root of its own.
-if (!app.isPackaged) app.setPath('userData', `${app.getPath('userData')} Dev`)
+// Before anything can write into a folder under the app's name and tip the choice.
+const appName = app.getName()
+const userData = userDataFolder({
+  env: process.env,
+  appData: app.getPath('appData'),
+  appName,
+  packaged: app.isPackaged,
+  exists: existsSync
+})
+app.setPath('userData', userData.folder)
+// Chromium names the macOS Keychain item holding the safeStorage key after the app, once the main
+// script has run; start() gives the real name back first thing once ready. On Windows the key sits in
+// the folder's Local State.
+if (platform === 'mac' && userData.keychainName) app.setName(userData.keychainName)
 installExitLog(process)
 if (hidden) exitTestCopyOnUncaughtException(process)
-app.setPath('userData', paths.userData())
 const modelId = appUserModelId(platform, app.isPackaged, process.execPath)
 if (modelId) app.setAppUserModelId(modelId)
 protocol.registerSchemesAsPrivileged([

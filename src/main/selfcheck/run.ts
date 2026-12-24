@@ -16,10 +16,11 @@ import { readCliVersions, type CliReading } from '../agents/cli-check'
 import { SELF_CHECKS, type SelfCheck, type SelfCheckContext } from './checks'
 
 export interface SelfCheckDeps {
-  onSpawn?: StartOptions['onSpawn']
+  onRecord?: StartOptions['onRecord']
   onStopped?: StartOptions['onStopped']
   signal?: AbortSignal
   pathValue: string
+  nodeRunner: string
   state: () => AppState
   record?: (versions: CliVersions) => void
   emit?: (event: MolyEvent) => void
@@ -48,10 +49,11 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<CliCheck> {
       results.push(
         await runOne(selfCheck, {
           pathValue,
+          nodeRunner: deps.nodeRunner,
           state,
           tmpRoot,
           signal: deps.signal,
-          onSpawn: deps.onSpawn,
+          onRecord: deps.onRecord,
           onStopped: deps.onStopped,
           molylabMcp: deps.molylabMcp
         })

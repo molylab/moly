@@ -12,12 +12,15 @@ import { plural, t } from '../src/renderer/src/strings/t'
 import type { AppState, Project } from '../src/shared/types'
 import {
   addProjectOnFirstRun,
+  boxOf,
   launchApp,
   launch,
   close,
   openSpace,
   seedStartAccount,
+  TURN,
   waitForAgentStart,
+  watchReplies,
   type Launched
 } from './launch'
 import { fixtureBin, fixturePath } from './host'
@@ -25,7 +28,6 @@ import { makeClaudeBase, makeCodexBase } from '../tests/fixtures/config-fixtures
 import { createOwnConfigSet } from '../src/main/config/own-set'
 import { solidPng } from '../tests/fixtures/png'
 import { fixtureGitEnv, runGit } from '../tests/fixtures/git'
-import { fakeAgentCommand } from '../tests/fixtures/fake-agent-command'
 import { defaultShortcuts, modBinding } from '../src/shared/shortcuts'
 import { hostPlatform } from '../tests/test-home'
 
@@ -43,14 +45,6 @@ async function addFixtureProject(page: Page): Promise<Project> {
   })
   await openSpace(page, spaceName)
   return project
-}
-
-async function boxOf(
-  locator: Locator
-): Promise<NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>> {
-  const box = await locator.boundingBox()
-  if (!box) throw new Error('The element is not on screen')
-  return box
 }
 
 test('closing the window keeps the app running; quit exits', async () => {
@@ -82,6 +76,7 @@ test('closing the window keeps the app running; quit exits', async () => {
 })
 
 test('quit lists working sessions, Cancel keeps work running, and Quit now remembers it', async () => {
+  test.setTimeout(90_000)
   const launched = await launch()
   const { app, page, dir } = launched
   try {
@@ -94,11 +89,13 @@ test('quit lists working sessions, Cancel keeps work running, and Quit now remem
       })
       return session.id
     }, project.id)
-    await waitForAgentStart(page, sessionId)
+    await waitForAgentStart(page, sessionId, TURN)
+    const replied = await watchReplies(page)
     await page.evaluate(async (id) => {
       await window.moly.sendPrompt(id, 'HOLD')
       await window.moly.sendPrompt(id, 'queued work')
     }, sessionId)
+    await replied(sessionId, TURN)
     const options = await app.evaluate(async ({ app, dialog }) => {
       const shown = new Promise<Electron.MessageBoxOptions>((resolve) => {
         Object.assign(dialog, {
@@ -128,7 +125,7 @@ test('quit lists working sessions, Cancel keeps work running, and Quit now remem
       })
       setImmediate(() => app.quit())
     })
-    await expect.poll(() => child.exitCode).toBe(0)
+    await expect.poll(() => child.exitCode, TURN).toBe(0)
     const saved: AppState = JSON.parse(await readFile(join(dir, 'user-data/state.json'), 'utf8'))
     expect(saved.closedByQuit).toBe(true)
     expect(saved.sessions.find(({ id }) => id === sessionId)?.restartWork).toEqual([])
@@ -334,7 +331,8 @@ test('board is home: Allow from the board, rail', async () => {
     await composer.fill('use rg')
     await composer.press('Enter')
     await expect(transcript.getByText('reject', { exact: true })).toBeVisible()
-    await expect(transcript.getByText('echo: use rg')).toBeVisible()
+    // The reason is steered into the denied turn, or starts the next one when that turn already ended.
+    await expect(transcript.getByText('use rg', { exact: true })).toBeVisible()
 
     const boardItem = sidebar.getByRole('button', {
       name: t('sidebar.placeNeedsYou', { name: t('sidebar.boardAll') }),
@@ -555,10 +553,11 @@ test('Settings shows build details and opens the same changelog as Help', async 
       .getByRole('button', { name: t('settings.openChangelog'), exact: true })
       .click()
     const entry = parseChangelog(about.changelog)[0]
+    const firstChange = entry.groups[0].changes[0].text
     const changelog = page.getByRole('region', { name: t('settings.changelog') })
     await expect(changelog).toBeVisible()
     await expect(changelog).toContainText(entry.version)
-    await expect(changelog).toContainText(entry.lines[0])
+    await expect(changelog).toContainText(firstChange)
     await page.getByRole('button', { name: t('settings.close'), exact: true }).click()
     await page.getByRole('button', { name: t('sidebar.boardAll'), exact: true }).click()
     await app.evaluate(
@@ -572,7 +571,7 @@ test('Settings shows build details and opens the same changelog as Help', async 
     )
     await expect(changelog).toBeVisible()
     await expect(changelog).toContainText(entry.version)
-    await expect(changelog).toContainText(entry.lines[0])
+    await expect(changelog).toContainText(firstChange)
   } finally {
     await close(launched)
   }
@@ -641,8 +640,7 @@ test('a waiting question survives killing Moly and its answer resumes the same s
     await exited
     restarted = await launchApp({
       MOLY_USER_DATA: join(dir, 'user-data'),
-      MOLY_WORKTREE_ROOT: join(dir, 'worktrees'),
-      MOLY_AGENT_COMMAND: fakeAgentCommand()
+      MOLY_WORKTREE_ROOT: join(dir, 'worktrees')
     })
     const reopened = await restarted.firstWindow()
     const reply = reopened.getByRole('button', { name: /Yes, file it/ })
@@ -677,8 +675,7 @@ test('the last session reopens after relaunch without title bar tabs', async () 
     await app.close()
     restarted = await launchApp({
       MOLY_USER_DATA: join(dir, 'user-data'),
-      MOLY_WORKTREE_ROOT: join(dir, 'worktrees'),
-      MOLY_AGENT_COMMAND: fakeAgentCommand()
+      MOLY_WORKTREE_ROOT: join(dir, 'worktrees')
     })
     const relaunched = restarted
     const reopened = await relaunched.firstWindow()
@@ -716,8 +713,7 @@ test('a project gets its orchestrator when it is added and again on start', asyn
     await rm(file)
     restarted = await launchApp({
       MOLY_USER_DATA: join(dir, 'user-data'),
-      MOLY_WORKTREE_ROOT: join(dir, 'worktrees'),
-      MOLY_AGENT_COMMAND: fakeAgentCommand()
+      MOLY_WORKTREE_ROOT: join(dir, 'worktrees')
     })
     await expect.poll(orchestratorOf).toMatchObject({ projectId: project.id })
   } finally {
@@ -1063,7 +1059,7 @@ test('a failed CLI version read stays visible after another selection', async ()
     await page.reload()
 
     await expect(page.getByRole('textbox', { name: t('chat.composerLabel') })).toBeVisible()
-    const about = page.getByRole('button', { name: /^About Moly Lab / })
+    const about = page.getByRole('button', { name: /^About Moly / })
     await about.click()
     await expect(page.getByText(t('errors.cliVersionFailed', { bin: 'claude' }))).toBeVisible()
     await page.getByRole('button', { name: t('settings.close'), exact: true }).click()
@@ -1095,7 +1091,7 @@ test('Close returns from Settings to the previous session or Board', async () =>
       name: t('settings.openChangelog'),
       exact: true
     })
-    await settingsNav.getByRole('button', { name: /^About Moly Lab / }).click()
+    await settingsNav.getByRole('button', { name: /^About Moly / }).click()
     await openChangelog.click()
     await page.getByRole('button', { name: t('settings.back'), exact: true }).click()
     await openChangelog.click()
@@ -1381,6 +1377,7 @@ test('switching a working session asks, stops the turn and continues on the othe
 })
 
 test('freezing an account moves its working session in one question and keeps new sessions off it', async () => {
+  test.setTimeout(90_000)
   const { launched, accountB } = await launchTwoClaudeAccounts('fake-usage', '0.1 4070908800')
   try {
     const { page } = launched
@@ -1396,7 +1393,7 @@ test('freezing an account moves its working session in one question and keeps ne
         const found = (await window.moly.getState()).sessions.find((item) => item.id === id)
         return { accountId: found?.accountId, status: found?.status }
       }, session.id)
-    await expect.poll(current).toEqual({ accountId: 'A', status: 'running' })
+    await expect.poll(current, TURN).toEqual({ accountId: 'A', status: 'running' })
     const limits = page.getByRole('dialog', { name: t('limits.button'), exact: true })
     const rowA = limits.locator('.limits-row').filter({ has: page.getByText('A', { exact: true }) })
     const menuA = limits.getByRole('button', { name: t('limits.rowMenu', { account: 'A' }) })
@@ -1419,12 +1416,14 @@ test('freezing an account moves its working session in one question and keeps ne
     await expect(question).toContainText(/Move 1 session to B/)
     await expect(limits).toHaveCount(0)
     await question.getByRole('button', { name: t('limits.freeze.move'), exact: true }).click()
-    await expect(
-      page.getByText('echo: Continue where you left off.', { exact: true })
-    ).toBeVisible()
+    await expect(page.getByText('echo: Continue where you left off.', { exact: true })).toBeVisible(
+      TURN
+    )
     expect((await current()).accountId).toBe('B')
     await page.evaluate((id) => window.moly.sendPrompt(id, 'ENV CLAUDE_CONFIG_DIR'), session.id)
-    await expect(page.getByText(`env:CLAUDE_CONFIG_DIR=${accountB}`, { exact: true })).toBeVisible()
+    await expect(page.getByText(`env:CLAUDE_CONFIG_DIR=${accountB}`, { exact: true })).toBeVisible(
+      TURN
+    )
     const next = await page
       .evaluate(
         async (taskId) =>

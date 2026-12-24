@@ -18,7 +18,7 @@ import {
 import { loadOrchestrators, useMoly } from '../../src/renderer/src/store'
 import { reduceOrchestrator } from '../../src/shared/orchestrator/reducer'
 import { newOrchestrator, type OrchestratorState } from '../../src/shared/orchestrator/state'
-import type { PermissionRequest } from '../../src/shared/types'
+import type { PermissionRequest, QuickReplyState, Session } from '../../src/shared/types'
 import { mockMoly } from '../fixtures/dom'
 import { TASK_PLAN } from '../fixtures/orchestrator'
 import { sessionOf } from '../fixtures/session'
@@ -71,25 +71,64 @@ it('a draft is set, replaced and cleared', () => {
   expect(withDraft(drafts, 's1/question/a', '')).toEqual({ 's2/permission/r': 'Not on main' })
 })
 
+function changeSession(change: (session: Session) => void): void {
+  const state = structuredClone(useMoly.getState().state)
+  if (!state) throw new Error('Missing state')
+  change(state.sessions[0])
+  useMoly.setState({ state })
+}
+
+const waiting = { count: 1, reason: 'Waiting for your colour choice.', signalled: false }
+
 it('a draft leaves with its card, answered in the chat or removed with its session', () => {
-  const asked = sessionOf('s1').lastActiveAt
+  changeSession((session) => (session.operatorWait = waiting))
   useMoly.setState({ requests: [{ ...request, requestId: 'r' }] })
-  setReplyDraft(`s1/question/${asked}`, 'Blue')
+  setReplyDraft('s1/question/wait', 'Blue')
   setReplyDraft('s1/permission/r', 'Not on main')
-  setReplyDraft(`gone/question/${asked}`, 'Green')
+  setReplyDraft('gone/question/wait', 'Green')
   const stop = pruneReplyDrafts()
   expect(useMoly.getState().replyDrafts).toEqual({
-    [`s1/question/${asked}`]: 'Blue',
+    's1/question/wait': 'Blue',
     's1/permission/r': 'Not on main'
   })
   useMoly.setState({ requests: [] })
   expect(Object.keys(readDrafts(localStorage.getItem('moly.board.replyDrafts')))).toEqual([
-    `s1/question/${asked}`
+    's1/question/wait'
   ])
-  const state = structuredClone(useMoly.getState().state)
-  if (!state) throw new Error('Missing state')
-  state.sessions[0].lastActiveAt = '2030-01-01T00:00:00Z'
-  useMoly.setState({ state })
+  changeSession((session) => delete session.operatorWait)
+  expect(useMoly.getState().replyDrafts).toEqual({})
+  stop()
+})
+
+it('a draft stays while its session still asks, whatever its status does, and leaves with the question', () => {
+  changeSession((session) => {
+    session.status = 'running'
+    session.operatorWait = waiting
+  })
+  setReplyDraft('s1/question/wait', 'Blue')
+  const stop = pruneReplyDrafts()
+  changeSession((session) => {
+    session.status = 'idle'
+    session.lastActiveAt = '2030-01-01T00:00:00Z'
+  })
+  expect(useMoly.getState().replyDrafts).toEqual({ 's1/question/wait': 'Blue' })
+
+  const asked: QuickReplyState = {
+    kind: 'native',
+    id: 'q1',
+    question: 'Which colour?',
+    replies: [],
+    loading: false,
+    multiple: false,
+    secret: false
+  }
+  useMoly.setState({ quickReplies: { s1: asked } })
+  expect(useMoly.getState().replyDrafts).toEqual({ 's1/question/wait': 'Blue' })
+
+  changeSession((session) => delete session.operatorWait)
+  expect(useMoly.getState().replyDrafts).toEqual({})
+  setReplyDraft('s1/question/reply/q1', 'Blue')
+  useMoly.setState({ quickReplies: { s1: { ...asked, id: 'q2' } } })
   expect(useMoly.getState().replyDrafts).toEqual({})
   stop()
 })
@@ -106,7 +145,8 @@ it('reads stored drafts and keys leniently', () => {
 it('keeps an open orchestrator question draft through repeated updates alongside session drafts', () => {
   const orchestrator = asking()
   const key = orchestratorQuestionDraftKey('q')
-  const sessionKey = `s1/question/${sessionOf('s1').lastActiveAt}`
+  const sessionKey = 's1/question/wait'
+  changeSession((session) => (session.operatorWait = waiting))
   useMoly.setState({ orchestrators: { p: orchestrator }, orchestratorsLoaded: true })
   setReplyDraft(key, 'Use blue, please')
   setReplyDraft(sessionKey, 'Session answer')
@@ -232,32 +272,36 @@ const request: PermissionRequest = {
   ]
 }
 
-it('a denial sends its reason after the denial', async () => {
-  const calls: string[] = []
-  mockMoly({
-    respondPermission: vi.fn(async (_id: string, option: string) => void calls.push(option)),
-    sendPrompt: vi.fn(async (_id: string, text: string) => {
-      calls.push(text)
-      return {}
-    })
-  })
+it('a denial sends its reason with the denial', async () => {
+  const denyWithReason = vi.fn(async () => ({}))
+  mockMoly({ denyWithReason })
   setReplyDraft('s1/permission/r', 'Not on main')
   await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
-  expect(calls).toEqual(['no', 'Not on main'])
+  expect(denyWithReason).toHaveBeenCalledWith('s1', 'r', 'Not on main')
   expect(useMoly.getState().replyDrafts).toEqual({})
+  expect(useMoly.getState().actionErrors).toEqual({})
 })
 
-it('a denial that fails keeps its reason on the card; a reason that fails after it moves to the chat', async () => {
-  mockMoly({ respondPermission: vi.fn(async () => Promise.reject(new Error('No answer'))) })
+it('a denial that fails with its card still open keeps the reason on the card', async () => {
+  useMoly.setState({ requests: [request] })
+  mockMoly({ denyWithReason: vi.fn(async () => Promise.reject(new Error('No answer'))) })
   setReplyDraft('s1/permission/r', 'Not on main')
   await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
   expect(useMoly.getState().replyDrafts).toEqual({ 's1/permission/r': 'Not on main' })
   expect(useMoly.getState().replyErrors).toEqual({ 's1/permission/r': 'No answer' })
+  expect(useMoly.getState().drafts).toEqual({})
+})
 
-  mockMoly({
-    respondPermission: vi.fn(async () => {}),
-    sendPrompt: vi.fn(async () => Promise.reject(new Error('Not sent')))
-  })
+it('a reason that could not be steered is not put back anywhere; a failed denial after the card closed moves it to the chat', async () => {
+  mockMoly({ denyWithReason: vi.fn(async () => ({ steerError: 'Could not steer' })) })
+  setReplyDraft('s1/permission/r', 'Not on main')
+  await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
+  expect(useMoly.getState().replyDrafts).toEqual({})
+  expect(useMoly.getState().drafts).toEqual({})
+  expect(useMoly.getState().actionErrors).toEqual({ s1: 'Could not steer' })
+
+  mockMoly({ denyWithReason: vi.fn(async () => Promise.reject(new Error('Not sent'))) })
+  setReplyDraft('s1/permission/r', 'Not on main')
   await sendBoardReply('s1/permission/r', 's1', 'Not on main', request)
   expect(useMoly.getState().replyDrafts).toEqual({})
   expect(useMoly.getState().drafts).toEqual({ s1: 'Not on main' })
@@ -270,6 +314,7 @@ it('Hide keeps a result off Needs you across a restart', () => {
     space: { id: 'space', name: 'Space', color: 0, icon: 'rocket' },
     sessionId: 's1',
     requestId: null,
+    questionRef: null,
     title: 'Done',
     since: sessionOf('s1').lastActiveAt
   }

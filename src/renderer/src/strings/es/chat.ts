@@ -163,10 +163,10 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       name: 'Acceso total',
       description: 'Nunca pregunta antes de ediciones ni comandos',
       claude:
-        'Ejecuta cada edición y cada comando sin preguntar. Moly Lab también aprueba las pocas solicitudes de permiso que Claude aún plantea.',
+        'Ejecuta cada edición y cada comando sin preguntar. Moly también aprueba las pocas solicitudes de permiso que Claude aún plantea.',
       codex:
         'Nunca pregunta. Las ediciones y los comandos se ejecutan en un sandbox que solo escribe en el worktree y en carpetas temporales, con acceso a la red.',
-      grok: 'Moly Lab aprueba cada solicitud que plantea Grok: comandos y ediciones en cualquier parte del disco.'
+      grok: 'Moly aprueba cada solicitud que plantea Grok: comandos y ediciones en cualquier parte del disco.'
     }
   },
   chatText: {
@@ -187,7 +187,8 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     queued: 'En cola',
     idle: 'Sin actividad',
     info: 'Información',
-    warning: 'Advertencia'
+    warning: 'Advertencia',
+    disconnected: 'Sin contacto'
   },
   newSession: {
     title: 'Nueva sesión en “{task}”',
@@ -231,6 +232,7 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       list_skills: 'Mostró habilidades',
       skill_status: 'Leyó el estado de la habilidad',
       request_skill: 'Solicitó la habilidad',
+      request_secret: 'Solicitó secretos',
       start_work: 'Inició el trabajo',
       work_built: 'Terminó la implementación',
       report_check: 'Informó de la revisión',
@@ -303,7 +305,7 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     archivedBar: 'Esta sesión está archivada.',
     failed: {
       title: 'No se pudo mostrar este chat',
-      body: 'El resto de Moly sigue funcionando. Moly no abrirá este chat por sí solo tras reiniciar.',
+      body: 'El resto de Moly sigue funcionando. Moly no abrirá este chat por sí sola tras reiniciar.',
       close: 'Cerrar este chat'
     },
     waitingForConnection: 'Esperando conexión',
@@ -313,6 +315,12 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     liveCompacting: 'Compactando…',
     liveSwitching: 'Cambiando a {account}…',
     liveTool: 'Ejecutando: {title}',
+    retryRateLimited: 'Límite de uso · reintentando',
+    retryBusy: 'Servidor ocupado · reintentando',
+    retryReconnecting: 'Conexión con {agent} perdida · reintentando',
+    retryCount: '({attempt}/{max})',
+    retryTitle: '{label} {count}',
+    retryWaited: 'transcurrido {time}',
     reconnecting: 'Reconectando…',
     starting: '{agent} se está iniciando…',
     openImage: 'Abrir imagen',
@@ -333,6 +341,9 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     highlightFailed: 'No se pudo resaltar el código',
     fileLinkMissing: 'El archivo enlazado no existe',
     openLinkFailed: 'No se pudo abrir el enlace en tu navegador',
+    openedUncheckedInBuiltInBrowser:
+      'Moly no pudo comprobar {app}, así que el enlace se abrió en {browser}',
+    openedInBuiltInBrowser: 'Moly no abre enlaces en {app}, así que este se abrió en {browser}',
     permissionsFallback:
       '{agent} no puede usar {wanted}: {reason}. Esta sesión funciona con {mode}. {modeLine}',
     permissionsReasonModel: 'este modelo no lo admite',
@@ -346,29 +357,35 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     handoverWritten: 'Traspaso escrito',
     openNewSession: 'Abrir la sesión nueva',
     continuedHereLine: 'Trabajo continuado en el worktree',
-    addedContextLine: 'Moly Lab añadió una nota a tu mensaje',
+    addedContextLine: 'Moly añadió una nota a tu mensaje',
     continuedLine: 'Continuación de la sesión anterior',
-    restartedLine: 'Moly Lab se reinició y pidió continuar',
-    reopenedLine: 'Moly Lab se volvió a abrir y pidió continuar',
-    switchedLine: 'Moly Lab cambió de cuenta y pidió continuar',
-    limitResetLine: 'El límite se restableció y Moly Lab pidió continuar',
-    askedToContinueLine: 'Moly Lab pidió continuar',
-    waitMovedOnLine: 'Un elemento te espera, así que Moly Lab pidió seguir adelante',
-    handoffRequestedLine: 'Moly Lab pidió un traspaso',
-    transferRequestedLine: 'Moly Lab pasó el trabajo a este agente',
+    restartedLine: 'Moly se reinició y pidió continuar',
+    reopenedLine: 'Moly se volvió a abrir y pidió continuar',
+    switchedLine: 'Moly cambió de cuenta y pidió continuar',
+    updatedLine: 'Moly detuvo el agente para una actualización y pidió continuar',
+    limitResetLine: 'El límite se restableció y Moly pidió continuar',
+    askedToContinueLine: 'Moly pidió continuar',
+    waitMovedOnLine: 'Un elemento te espera, así que Moly pidió seguir adelante',
+    handoffRequestedLine: 'Moly pidió un traspaso',
+    transferRequestedLine: 'Moly pasó el trabajo a este agente',
     adapterNotice: '{title}: {description}',
     tasksStopped: {
       one: 'Detuviste {count} tarea en segundo plano',
       many: 'Detuviste {count} tareas en segundo plano'
     },
     tasksStoppedByAccountSwitch: {
-      one: 'Moly Lab detuvo {count} tarea en segundo plano para cambiar de cuenta',
-      many: 'Moly Lab detuvo {count} tareas en segundo plano para cambiar de cuenta'
+      one: 'Moly detuvo {count} tarea en segundo plano para cambiar de cuenta',
+      many: 'Moly detuvo {count} tareas en segundo plano para cambiar de cuenta'
     },
     tasksStoppedByRestart: {
-      one: 'Moly Lab se reinició y detuvo {count} tarea en segundo plano',
-      many: 'Moly Lab se reinició y detuvo {count} tareas en segundo plano'
+      one: 'Moly se reinició y detuvo {count} tarea en segundo plano',
+      many: 'Moly se reinició y detuvo {count} tareas en segundo plano'
     },
+    tasksStoppedByUpdate: {
+      one: 'Moly detuvo {count} tarea en segundo plano para una actualización',
+      many: 'Moly detuvo {count} tareas en segundo plano para una actualización'
+    },
+    movedToUpdate: 'Esta sesión ahora usa {agent} {version}',
     backgroundStopped: 'Se detuvo: {work}',
     stoppedFromSession: 'Se detuvo desde la sesión “{name}”',
     viewHandover: 'Ver traspaso',
@@ -395,6 +412,19 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     steps: { one: '{count} paso', many: '{count} pasos' },
     stepsSummary: '{steps} · {duration}',
     composerLabel: 'Mensaje',
+    hiddenRemoved: {
+      one: 'Se quitó {count} carácter oculto',
+      many: 'Se quitaron {count} caracteres ocultos'
+    },
+    hiddenKinds: {
+      tag: 'etiquetas Unicode',
+      direction: 'controles de dirección del texto',
+      'zero-width': 'caracteres de ancho cero',
+      'variation-selector': 'selectores de variante sueltos',
+      control: 'caracteres de control',
+      other: 'rellenos invisibles'
+    },
+    hiddenDismiss: 'Descartar',
     skillMenu: 'Habilidades',
     skillMenuNone: 'Aquí no hay habilidades activadas.',
     skillMenuOpen: 'Abrir este lugar en Habilidades',
@@ -406,8 +436,14 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       '{name} también trabaja en la carpeta de este worktree y puede cambiar los mismos archivos.',
     errorTitle: 'Sesión detenida',
     notStartedTitle: '{agent} no se inició',
+    failedTurn: {
+      resend: { title: 'No entregado a {agent}', action: 'Reenviar', busy: 'Reenviando…' },
+      continue: { title: '{agent} se detuvo a mitad', action: 'Continuar', busy: 'Continuando…' }
+    },
     copyPath: 'Copiar ruta',
     mcpSkipped: '{name}: {reason} — servidor no iniciado',
+    secretMissing: 'Iniciado sin el secreto del proyecto {name}: {reason}',
+    secretNoValue: 'no hay valor guardado',
     isolationRefused:
       'Se rechazó “{title}”: toca archivos de acceso o el Llavero, que esta sesión no puede usar',
     outputTruncated: '… salida anterior truncada',
@@ -493,6 +529,10 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     number: '#{number}',
     preparing: 'Preparando imagen',
     count: { one: '{count} imagen', many: '{count} imágenes' },
+    answerSent: { one: '{count} imagen enviada', many: '{count} imágenes enviadas' },
+    answerSentWhy: 'con tu respuesta',
+    answerWaiting: { one: '{count} imagen en espera', many: '{count} imágenes en espera' },
+    answerWaitingWhy: 'hasta que termine este turno',
     converting: 'Espera a que las imágenes estén listas y luego envía.',
     unsupportedType: 'Solo se pueden adjuntar imágenes PNG, JPEG, GIF y WebP.',
     unreadable: 'No se pudo leer esta imagen.',
@@ -504,8 +544,6 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       'Los GIF se envían sin cambios, así que deben medir como máximo 2000 px por lado y 3,75 MB.',
     tooMany: 'Un mensaje puede llevar como máximo 20 imágenes.',
     messageTooLarge: 'Estas imágenes suman más de 20 MB. Quita algunas y luego envía.',
-    notKept:
-      'No se guardaron las imágenes del prompt fallido. Adjúntalas de nuevo para reintentar.',
     offer: {
       title: 'Captura de pantalla en el portapapeles',
       size: '{width} × {height} px',
@@ -525,8 +563,8 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     removePin: 'Quitar marca {n}',
     clear: 'Borrar marcas',
     notOnPage: 'No está en esta página',
-    unreadable: 'La página envió una selección que Moly Lab no pudo leer',
-    unreadableReply: 'La página envió una respuesta que Moly Lab no pudo leer',
+    unreadable: 'La página envió una selección que Moly no pudo leer',
+    unreadableReply: 'La página envió una respuesta que Moly no pudo leer',
     pageChanged: 'La página cambió antes de responder. Inténtalo de nuevo.',
     pageStalled:
       'La página dejó de responder. Seleccionar volverá a funcionar cuando la página se recargue.',
@@ -548,7 +586,7 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       one: '{count} elemento generado por esta línea',
       many: '{count} elementos generados por esta línea'
     },
-    sourceOtherOrigin: 'Moly Lab solo lee código fuente del propio origen de la vista previa',
+    sourceOtherOrigin: 'Moly solo lee código fuente del propio origen de la vista previa',
     sourceTooLarge: '{url} ocupa más de {max} MiB',
     sourceStatus: '{url} respondió {status}',
     sourceTimeout: '{url} no respondió en {seconds} s',
@@ -560,6 +598,8 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     cropChip: 'Recorte',
     snapshotChip: 'Instantánea',
     cropFailed: 'No se pudo medir el área, así que no tiene recorte',
+    cropResized:
+      'La vista previa no dejó de cambiar de tamaño, así que el área no tiene recorte. Márcala de nuevo.',
     cropStale: 'La página se recargó antes de hacer el recorte. Márcala de nuevo.',
     captureMissing:
       'La marca {n} no tiene imagen porque falló su captura. Vuelve a marcarla o quítala.',
@@ -609,11 +649,80 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     interrupted: 'La app se cerró durante este lote',
     turnGone: 'Este lote ya no está en la lista',
     turnNotRevertable: 'Este lote no se puede revertir',
+    restoreConflict:
+      'Estos archivos cambiaron después de la última respuesta, así que no se restauró nada: {files}',
+    nothingToRestore: 'Los archivos ya coinciden con este punto',
+    notARestore: 'Esto no es una restauración',
+    undoRestoreConflict:
+      'Estos archivos cambiaron después de la restauración, así que no se deshizo: {files}',
     consoleErrors: 'Errores de consola',
     consoleEditErrors: 'Errores de consola tras la edición',
     noConsoleErrors: 'No hay errores de consola que enviar',
     sendConsoleErrors: 'Enviar al agente',
     dismissConsoleErrors: 'Descartar'
+  },
+  rewind: {
+    restore: 'Restaurar archivos',
+    fork: 'Bifurcar desde aquí',
+    files: { one: '{count} archivo', many: '{count} archivos' },
+    running: 'En curso. Disponible cuando termine esta respuesta',
+    busy: 'La restauración espera a que termine {chats}',
+    noPointFailed: 'Sin punto de restauración: {reason}',
+    noPointDropped: 'Sin punto de restauración: solo se guardan las últimas {count} respuestas',
+    noPointNone: 'No se guardó un punto de restauración para esta respuesta',
+    undone: 'Deshecha',
+    restoreTitle: '¿Restaurar los archivos a como estaban antes de esta respuesta?',
+    undoes: 'Deshace esta respuesta y todas las siguientes',
+    edited: 'Vuelve atrás',
+    created: 'Se elimina',
+    deleted: 'Vuelve',
+    more: { one: 'y {count} archivo más', many: 'y {count} archivos más' },
+    otherChats: 'También deshace trabajo de {chats}',
+    safe: 'Tu historial de git, los cambios preparados y las ramas no se tocan. Moly guarda una copia de seguridad para que puedas deshacerlo.',
+    restoreCount: { one: 'Restaurar {count} archivo', many: 'Restaurar {count} archivos' },
+    restoring: 'Restaurando…',
+    nothing: 'Los archivos ya están como antes de esta respuesta.',
+    loading: 'Revisando los archivos…',
+    blockedTitle: {
+      one: 'No se puede restaurar: cambiaste {count} archivo',
+      many: 'No se puede restaurar: cambiaste {count} archivos'
+    },
+    blockedBody:
+      'Editaste estos archivos después de la respuesta, así que volver atrás perdería tus cambios. No se tocó nada.',
+    blockedRow: 'Cambiaste este archivo',
+    blockedHint: 'Deshaz tu cambio o aparta el archivo y vuelve a intentarlo.',
+    blocks: { one: '{count} archivo lo impide', many: '{count} archivos lo impiden' },
+    changingFiles: 'Archivos que cambian',
+    blockingFiles: 'Archivos que impiden la restauración',
+    forkBodyQuote:
+      'Abre un chat nuevo junto a este que recuerda la conversación hasta «{quote}». Este chat queda como está.',
+    forkName: 'Bifurcación de {name}',
+    forkedFrom: 'Bifurcado de «{name}». Ese chat sigue como estaba.',
+    newChat: 'Chat nuevo: «{name}»',
+    forkTitle: 'Volver a esta respuesta',
+    forkBody:
+      'Abre un chat nuevo junto a este que recuerda la conversación hasta esta respuesta. Este chat queda como está.',
+    withFiles: 'Restaurar también los archivos',
+    withFilesOn: 'Activado: los archivos vuelven a como estaban antes de esta respuesta.',
+    withFilesOff: 'Desactivado: los archivos se quedan como están.',
+    on: 'Sí',
+    off: 'No',
+    forkCta: 'Bifurcar',
+    forkRestoreCta: {
+      one: 'Bifurcar y restaurar {count} archivo',
+      many: 'Bifurcar y restaurar {count} archivos'
+    },
+    openFork: 'Abrir el chat nuevo',
+    forking: 'Bifurcando…',
+    forkedNotRestored: 'El chat nuevo se creó, pero los archivos no se restauraron: {message}',
+    restored: 'Los archivos volvieron a como estaban antes de esta respuesta',
+    thisReply: 'esta respuesta',
+    laterToo: {
+      one: 'esta respuesta y {count} posterior',
+      many: 'esta respuesta y {count} posteriores'
+    },
+    undo: 'Deshacer',
+    undoing: 'Deshaciendo…'
   },
   folderAccess: {
     refused: 'macOS bloqueó el acceso a tu carpeta {folder}',

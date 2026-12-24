@@ -166,10 +166,10 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       name: 'Accès complet',
       description: 'Ne demande jamais avant une modification ou une commande',
       claude:
-        'Exécute chaque modification et chaque commande sans demander. Moly Lab approuve aussi les quelques demandes que Claude soulève encore.',
+        'Exécute chaque modification et chaque commande sans demander. Moly approuve aussi les quelques demandes que Claude soulève encore.',
       codex:
         'Ne demande jamais. Modifications et commandes s’exécutent dans un bac à sable qui n’écrit que dans le worktree et les dossiers temporaires, avec accès au réseau.',
-      grok: 'Moly Lab approuve chaque demande de Grok : commandes, et modifications partout sur le disque.'
+      grok: 'Moly approuve chaque demande de Grok : commandes, et modifications partout sur le disque.'
     }
   },
   chatText: {
@@ -190,7 +190,8 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     queued: 'En file',
     idle: 'Inactif',
     info: 'Information',
-    warning: 'Avertissement'
+    warning: 'Avertissement',
+    disconnected: 'Contact perdu'
   },
   newSession: {
     title: 'Nouvelle session dans « {task} »',
@@ -234,6 +235,7 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       list_skills: 'A listé les compétences',
       skill_status: 'A lu l’état de la compétence',
       request_skill: 'A demandé la compétence',
+      request_secret: 'A demandé des secrets',
       start_work: 'A commencé le travail',
       work_built: 'A terminé la réalisation',
       report_check: 'A transmis la vérification',
@@ -306,7 +308,7 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     archivedBar: 'Cette session est archivée.',
     failed: {
       title: 'Impossible d’afficher ce chat',
-      body: 'Le reste de Moly continue de fonctionner. Moly ne rouvrira pas ce chat de lui-même après un redémarrage.',
+      body: 'Le reste de Moly continue de fonctionner. Moly ne rouvrira pas ce chat d’elle-même après un redémarrage.',
       close: 'Fermer ce chat'
     },
     waitingForConnection: 'En attente de connexion',
@@ -316,6 +318,12 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     liveCompacting: 'Compactage…',
     liveSwitching: 'Passage au compte {account}…',
     liveTool: 'Exécution : {title}',
+    retryRateLimited: 'Limite atteinte · nouvelle tentative',
+    retryBusy: 'Serveur occupé · nouvelle tentative',
+    retryReconnecting: 'Connexion à {agent} perdue · nouvelle tentative',
+    retryCount: '({attempt}/{max})',
+    retryTitle: '{label} {count}',
+    retryWaited: 'attente : {time}',
     reconnecting: 'Reconnexion…',
     starting: '{agent} démarre…',
     openImage: 'Ouvrir l’image',
@@ -336,6 +344,10 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     highlightFailed: 'Impossible de colorer le code',
     fileLinkMissing: 'Le fichier lié n’existe pas',
     openLinkFailed: 'Impossible d’ouvrir le lien dans votre navigateur',
+    openedUncheckedInBuiltInBrowser:
+      'Moly n’a pas pu vérifier {app}, le lien s’est donc ouvert dans {browser}',
+    openedInBuiltInBrowser:
+      'Moly n’ouvre pas les liens dans {app}, celui-ci s’est donc ouvert dans {browser}',
     permissionsFallback:
       '{agent} ne peut pas utiliser « {wanted} » : {reason}. Cette session fonctionne en « {mode} ». {modeLine}',
     permissionsReasonModel: 'ce modèle ne le prend pas en charge',
@@ -349,29 +361,35 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     handoverWritten: 'Passation rédigée',
     openNewSession: 'Ouvrir la nouvelle session',
     continuedHereLine: 'Travail repris dans le worktree',
-    addedContextLine: 'Moly Lab a ajouté une note à votre message',
+    addedContextLine: 'Moly a ajouté une note à votre message',
     continuedLine: 'Suite de la session précédente',
-    restartedLine: 'Moly Lab a redémarré et demandé de continuer',
-    reopenedLine: 'Moly Lab a été rouvert et a demandé de continuer',
-    switchedLine: 'Moly Lab a changé de compte et demandé de continuer',
-    limitResetLine: 'La limite s’est réinitialisée et Moly Lab a demandé de continuer',
-    askedToContinueLine: 'Moly Lab a demandé de continuer',
-    waitMovedOnLine: 'Un élément vous attend, Moly Lab a donc demandé de passer à la suite',
-    handoffRequestedLine: 'Moly Lab a demandé une passation',
-    transferRequestedLine: 'Moly Lab a confié le travail à cet agent',
+    restartedLine: 'Moly a redémarré et demandé de continuer',
+    reopenedLine: 'Moly a été rouverte et a demandé de continuer',
+    switchedLine: 'Moly a changé de compte et demandé de continuer',
+    updatedLine: 'Moly a arrêté l’agent pour une mise à jour et demandé de continuer',
+    limitResetLine: 'La limite s’est réinitialisée et Moly a demandé de continuer',
+    askedToContinueLine: 'Moly a demandé de continuer',
+    waitMovedOnLine: 'Un élément vous attend, Moly a donc demandé de passer à la suite',
+    handoffRequestedLine: 'Moly a demandé une passation',
+    transferRequestedLine: 'Moly a confié le travail à cet agent',
     adapterNotice: '{title} : {description}',
     tasksStopped: {
       one: 'Vous avez arrêté {count} tâche en arrière-plan',
       many: 'Vous avez arrêté {count} tâches en arrière-plan'
     },
     tasksStoppedByAccountSwitch: {
-      one: 'Moly Lab a arrêté {count} tâche en arrière-plan pour changer de compte',
-      many: 'Moly Lab a arrêté {count} tâches en arrière-plan pour changer de compte'
+      one: 'Moly a arrêté {count} tâche en arrière-plan pour changer de compte',
+      many: 'Moly a arrêté {count} tâches en arrière-plan pour changer de compte'
     },
     tasksStoppedByRestart: {
-      one: 'Moly Lab a redémarré et arrêté {count} tâche en arrière-plan',
-      many: 'Moly Lab a redémarré et arrêté {count} tâches en arrière-plan'
+      one: 'Moly a redémarré et arrêté {count} tâche en arrière-plan',
+      many: 'Moly a redémarré et arrêté {count} tâches en arrière-plan'
     },
+    tasksStoppedByUpdate: {
+      one: 'Moly a arrêté {count} tâche en arrière-plan pour une mise à jour',
+      many: 'Moly a arrêté {count} tâches en arrière-plan pour une mise à jour'
+    },
+    movedToUpdate: 'Cette session utilise maintenant {agent} {version}',
     backgroundStopped: 'Travail arrêté : {work}',
     stoppedFromSession: 'Arrêt demandé depuis la session « {name} »',
     viewHandover: 'Voir la passation',
@@ -398,6 +416,19 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     steps: { one: '{count} étape', many: '{count} étapes' },
     stepsSummary: '{steps} · {duration}',
     composerLabel: 'Message',
+    hiddenRemoved: {
+      one: '{count} caractère caché supprimé',
+      many: '{count} caractères cachés supprimés'
+    },
+    hiddenKinds: {
+      tag: 'balises Unicode',
+      direction: 'contrôles de direction du texte',
+      'zero-width': 'caractères de largeur nulle',
+      'variation-selector': 'sélecteurs de variante isolés',
+      control: 'caractères de contrôle',
+      other: 'remplissages invisibles'
+    },
+    hiddenDismiss: 'Ignorer',
     skillMenu: 'Compétences',
     skillMenuNone: 'Aucune compétence n’est activée ici.',
     skillMenuOpen: 'Ouvrir cet emplacement dans Compétences',
@@ -409,8 +440,18 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       '{name} travaille aussi dans le dossier de ce worktree et peut modifier les mêmes fichiers.',
     errorTitle: 'Session arrêtée',
     notStartedTitle: '{agent} n’a pas démarré',
+    failedTurn: {
+      resend: { title: 'Non remis à {agent}', action: 'Renvoyer', busy: 'Renvoi…' },
+      continue: {
+        title: '{agent} s’est arrêté en cours de route',
+        action: 'Continuer',
+        busy: 'Reprise…'
+      }
+    },
     copyPath: 'Copier le chemin',
     mcpSkipped: '{name} : {reason} — serveur non démarré',
+    secretMissing: 'Démarré sans le secret du projet {name} : {reason}',
+    secretNoValue: 'aucune valeur enregistrée',
     isolationRefused:
       'Refusé : « {title} » touche aux fichiers de connexion ou au Trousseau, tenus à l’écart de cette session',
     outputTruncated: '… sortie antérieure tronquée',
@@ -497,6 +538,10 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     number: '#{number}',
     preparing: 'Préparation de l’image',
     count: { one: '{count} image', many: '{count} images' },
+    answerSent: { one: '{count} image envoyée', many: '{count} images envoyées' },
+    answerSentWhy: 'avec votre réponse',
+    answerWaiting: { one: '{count} image en attente', many: '{count} images en attente' },
+    answerWaitingWhy: 'jusqu’à la fin de ce tour',
     converting: 'Attendez que les images soient prêtes, puis envoyez.',
     unsupportedType: 'Seules les images PNG, JPEG, GIF et WebP peuvent être jointes.',
     unreadable: 'Impossible de lire cette image.',
@@ -508,8 +553,6 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       'Les GIF sont envoyés tels quels : ils doivent faire au plus 2 000 px de côté et 3,75 Mo.',
     tooMany: 'Un message peut contenir au plus 20 images.',
     messageTooLarge: 'Ces images dépassent 20 Mo au total. Retirez-en quelques-unes, puis envoyez.',
-    notKept:
-      'Les images du prompt en échec n’ont pas été conservées. Joignez-les de nouveau pour réessayer.',
     offer: {
       title: 'Capture d’écran dans le presse-papiers',
       size: '{width} × {height} px',
@@ -529,8 +572,8 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     removePin: 'Retirer le repère {n}',
     clear: 'Effacer les repères',
     notOnPage: 'Absent de cette page',
-    unreadable: 'La page a envoyé une sélection que Moly Lab n’a pas pu lire',
-    unreadableReply: 'La page a envoyé une réponse que Moly Lab n’a pas pu lire',
+    unreadable: 'La page a envoyé une sélection que Moly n’a pas pu lire',
+    unreadableReply: 'La page a envoyé une réponse que Moly n’a pas pu lire',
     pageChanged: 'La page a changé avant de répondre. Réessayez.',
     pageStalled:
       'La page ne répond plus. « Sélectionner » refonctionnera après le rechargement de la page.',
@@ -552,7 +595,7 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       one: '{count} élément produit par cette ligne',
       many: '{count} éléments produits par cette ligne'
     },
-    sourceOtherOrigin: 'Moly Lab ne lit les sources que depuis l’origine même de l’aperçu',
+    sourceOtherOrigin: 'Moly ne lit les sources que depuis l’origine même de l’aperçu',
     sourceTooLarge: '{url} dépasse {max} Mio',
     sourceStatus: '{url} a répondu {status}',
     sourceTimeout: '{url} n’a pas répondu en {seconds} s',
@@ -564,6 +607,8 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     cropChip: 'Recadrage',
     snapshotChip: 'Instantané',
     cropFailed: 'Impossible de mesurer la zone, elle n’a donc pas de recadrage',
+    cropResized:
+      'L’aperçu n’a cessé de se redimensionner, la zone n’a donc pas de recadrage. Repérez-la de nouveau.',
     cropStale: 'La page s’est rechargée avant le recadrage. Repérez la zone de nouveau.',
     captureMissing:
       'Le repère {n} n’a pas d’image, car sa capture a échoué. Refaites-le ou retirez-le.',
@@ -612,11 +657,82 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     interrupted: 'L’app s’est fermée pendant ce lot',
     turnGone: 'Ce lot ne figure plus dans la liste',
     turnNotRevertable: 'Ce lot ne peut pas être annulé',
+    restoreConflict:
+      'Ces fichiers ont changé après la dernière réponse, rien n’a donc été restauré : {files}',
+    nothingToRestore: 'Les fichiers correspondent déjà à ce point',
+    notARestore: 'Ce n’est pas une restauration',
+    undoRestoreConflict:
+      'Ces fichiers ont changé après la restauration, elle n’a donc pas été annulée : {files}',
     consoleErrors: 'Erreurs de console',
     consoleEditErrors: 'Erreurs de console après la modification',
     noConsoleErrors: 'Aucune erreur de console à envoyer',
     sendConsoleErrors: 'Envoyer à l’agent',
     dismissConsoleErrors: 'Ignorer'
+  },
+  rewind: {
+    restore: 'Restaurer les fichiers',
+    fork: 'Bifurquer d’ici',
+    files: { one: '{count} fichier', many: '{count} fichiers' },
+    running: 'En cours. Disponible quand cette réponse sera finie',
+    busy: 'La restauration attend que {chats} ait fini',
+    noPointFailed: 'Pas de point de restauration : {reason}',
+    noPointDropped:
+      'Pas de point de restauration : seules les {count} dernières réponses sont gardées',
+    noPointNone: 'Aucun point de restauration n’a été enregistré pour cette réponse',
+    undone: 'Annulée',
+    restoreTitle: 'Remettre les fichiers comme avant cette réponse ?',
+    undoes: 'Annule cette réponse et toutes les suivantes',
+    edited: 'Revient en arrière',
+    created: 'Supprimé',
+    deleted: 'Revient',
+    more: { one: 'et {count} autre fichier', many: 'et {count} autres fichiers' },
+    otherChats: 'Annule aussi le travail de {chats}',
+    safe: 'Votre historique git, vos modifications indexées et vos branches ne sont pas touchés. Moly garde une copie de secours pour que vous puissiez annuler.',
+    restoreCount: { one: 'Restaurer {count} fichier', many: 'Restaurer {count} fichiers' },
+    restoring: 'Restauration…',
+    nothing: 'Les fichiers sont déjà comme avant cette réponse.',
+    loading: 'Vérification des fichiers…',
+    blockedTitle: {
+      one: 'Restauration impossible : vous avez modifié {count} fichier',
+      many: 'Restauration impossible : vous avez modifié {count} fichiers'
+    },
+    blockedBody:
+      'Vous avez modifié ces fichiers après la réponse ; revenir en arrière perdrait vos changements. Rien n’a été touché.',
+    blockedRow: 'Vous avez modifié ce fichier',
+    blockedHint: 'Annulez votre changement ou mettez le fichier de côté, puis réessayez.',
+    blocks: { one: '{count} fichier bloque', many: '{count} fichiers bloquent' },
+    changingFiles: 'Fichiers qui changent',
+    blockingFiles: 'Fichiers qui bloquent la restauration',
+    forkBodyQuote:
+      'Ouvre un nouveau chat à côté de celui-ci, qui se souvient de la conversation jusqu’à « {quote} ». Ce chat reste tel quel.',
+    forkName: 'Bifurcation de {name}',
+    forkedFrom: 'Bifurqué depuis « {name} ». Ce chat est resté tel quel.',
+    newChat: 'Nouveau chat : « {name} »',
+    forkTitle: 'Revenir à cette réponse',
+    forkBody:
+      'Ouvre un nouveau chat à côté de celui-ci, qui se souvient de la conversation jusqu’à cette réponse. Ce chat reste tel quel.',
+    withFiles: 'Restaurer aussi les fichiers',
+    withFilesOn: 'Activé : les fichiers reviennent comme avant cette réponse.',
+    withFilesOff: 'Désactivé : les fichiers restent tels quels.',
+    on: 'Oui',
+    off: 'Non',
+    forkCta: 'Bifurquer',
+    forkRestoreCta: {
+      one: 'Bifurquer et restaurer {count} fichier',
+      many: 'Bifurquer et restaurer {count} fichiers'
+    },
+    openFork: 'Ouvrir le nouveau chat',
+    forking: 'Bifurcation…',
+    forkedNotRestored:
+      'Le nouveau chat a été créé, mais les fichiers n’ont pas été restaurés : {message}',
+    restored: 'Les fichiers sont revenus comme avant cette réponse',
+    thisReply: 'cette réponse',
+    laterToo: {
+      one: 'cette réponse et {count} suivante',
+      many: 'cette réponse et {count} suivantes'
+    },
+    undo: 'Annuler',
+    undoing: 'Annulation…'
   },
   folderAccess: {
     refused: 'macOS a bloqué l’accès à votre dossier {folder}',

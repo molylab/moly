@@ -18,6 +18,8 @@ import {
 
 export interface PickerPageOptions {
   idleMs: number
+  // The longest one capture command waits for painted frames; it must end before main's limit.
+  captureMs: number
   events: number
   servedFrom: number
   describe: PageLimits
@@ -47,8 +49,10 @@ export function installPicker(
   // Constants live inside the function: only its text reaches the page.
   // A pointer that moves farther than this while Shift is held draws an area instead of clicking.
   const dragPx = 4
-  // The longest wait for a style change to reach the screen before main captures the page.
+  // The wait for a style change to reach the screen when the page gets no animation frames.
   const paintWaitMs = 200
+  // The most frame pairs measure waits for the viewport to stop resizing before it reports it.
+  const viewportSettleRounds = 6
   // How long a freeze watches for changes it cannot stop.
   const timerWatchMs = 300
   const maxDrawings = 100
@@ -284,15 +288,19 @@ export function installPicker(
     const area = describeArea(dragBox(event, finished), host, options.describe, register)
     if (area) push({ kind: 'area', container: area.container, summary: area.summary })
   }
-  const frames = (): Promise<void> =>
+  // Resolves after two real animation frames, so the page has painted; a hidden page gets none.
+  const frames = (limitMs: number): Promise<void> =>
     new Promise((resolve) => {
-      const timer = setTimeout(resolve, paintWaitMs)
-      frame(() =>
-        frame(() => {
-          clearTimeout(timer)
-          resolve()
-        })
-      )
+      const wait = document.visibilityState === 'visible' ? limitMs : Math.min(paintWaitMs, limitMs)
+      let second = 0
+      const first = frame(() => (second = frame(finish)))
+      const timer = setTimeout(finish, wait)
+      function finish(): void {
+        clearTimeout(timer)
+        cancelFrame(first)
+        cancelFrame(second)
+        resolve()
+      }
     })
   const measure = async (
     pinId: string,
@@ -304,11 +312,18 @@ export function installPicker(
       const element = targets.get(targetId)?.deref()
       if (element?.isConnected) found.push(element)
     }
-    const viewport = { width: innerWidth, height: innerHeight }
     found[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     capturePinId = withDrawings ? pinId : null
     drawDrawings()
-    await frames()
+    const deadline = Date.now() + options.captureMs
+    let viewport = { width: innerWidth, height: innerHeight }
+    for (let round = 0; round < viewportSettleRounds && Date.now() < deadline; round++) {
+      await frames(deadline - Date.now())
+      const now = { width: innerWidth, height: innerHeight }
+      const steady = now.width === viewport.width && now.height === viewport.height
+      viewport = now
+      if (steady) break
+    }
     if (found.length === 0) return { box: null, viewport }
     let left = Infinity
     let top = Infinity
@@ -526,7 +541,7 @@ export function installPicker(
           if (command.on) host.style.setProperty('visibility', 'hidden')
           else host.style.removeProperty('visibility')
           drawDrawings()
-          await frames()
+          await frames(options.captureMs)
           return { ok: true }
         case 'captureBox':
           return measure(command.pinId, command.targetIds, command.drawings)

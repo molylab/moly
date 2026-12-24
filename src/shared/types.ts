@@ -1,4 +1,5 @@
 import type { Platform } from './platform'
+import type { ModelFamily } from './model-family'
 import type { StopKind } from './orchestrator/state'
 import type { GoalMove } from './orchestrator/goal-move'
 import type { HandOverWay } from './orchestrator/hand-over'
@@ -38,10 +39,12 @@ import type {
   OrchestratorState,
   WorkSource
 } from './orchestrator/state'
-import type { BatchInput, FrontendTurn, PickerMode, PinsState } from './frontend-mode'
+import type { BatchInput, PickerMode, PinsState } from './frontend-mode'
+import type { AgentTurn, RestorePoint, RestorePreview } from './checkpoint'
 import type { EditState, Inspector, StyleEdit } from './direct-edit'
 import type { DeviceId } from './preview-device'
 import type { MachineHold, MachineStatus } from './core-budget'
+import type { StarScene } from './star-scenes'
 
 export type { DeviceId }
 
@@ -65,6 +68,7 @@ export type ResolvedTheme = Exclude<Settings['appearance'], 'system'>
 export const PERMISSION_POLICIES = ['ask', 'accept-edits', 'approve-for-me', 'full'] as const
 export type PermissionPolicy = (typeof PERMISSION_POLICIES)[number]
 export const ACCOUNT_NAME_MAX_CHARS = 80
+export const PROJECT_NAME_MAX_CHARS = 80
 
 export const AGENT_KINDS = ['claude', 'codex', 'grok'] as const
 export type AgentKind = (typeof AGENT_KINDS)[number]
@@ -154,6 +158,15 @@ export interface LimitWindow {
   usedPct: number
   resetsAt: string | null
 }
+export interface ModelWindow extends LimitWindow {
+  family: ModelFamily
+}
+// [seconds since epoch of the reading, used percent, reset time in seconds since epoch | null]
+export type LimitPoint = [number, number, number | null]
+export const LIMIT_HISTORY_DAYS = 14
+// Account id, then window key: 'fiveHour', 'weekly' or 'weekly:<family>'; points run oldest to newest.
+export type AccountLimitHistory = Record<string, LimitPoint[]>
+export type LimitHistory = Record<string, AccountLimitHistory>
 export type WindowStartStatus = { startedAt: string; resetsAt: string } | { error: string }
 
 export interface LimitSnapshot {
@@ -161,6 +174,7 @@ export interface LimitSnapshot {
   accountId: string
   fiveHour: LimitWindow | null
   weekly: LimitWindow | null
+  weeklyModels?: ModelWindow[]
   fetchedAt: string
   source: 'oauth-usage' | 'codex-app-server' | 'live-event'
   stale: boolean
@@ -179,8 +193,30 @@ export type MergePolicy = (typeof MERGE_POLICIES)[number]
 // How a session's finished work reaches the local folder of a project without a remote.
 export const LOCAL_MERGE_POLICIES = ['ask', 'merge', 'orchestrator', 'manual'] as const
 export type LocalMergePolicy = (typeof LOCAL_MERGE_POLICIES)[number]
-// Why a session's work was not merged into the local folder.
-export const LOCAL_MERGE_REFUSALS = ['unsaved', 'clash'] as const
+// Why a session's work was not merged into the local folder. unsaved: the folder has changes not
+// saved in git; uncommitted: the session's worktree has; untrackedDiffer: files outside git in the
+// folder differ from those the work adds.
+export const LOCAL_MERGE_REFUSALS = [
+  'unsaved',
+  'clash',
+  'uncommitted',
+  'detached',
+  'notOnTarget',
+  'untrackedDiffer'
+] as const
+export type LocalMergeRefusal = (typeof LOCAL_MERGE_REFUSALS)[number]
+
+// How far the automatic fix of one clash has come.
+export interface ClashTrail {
+  // The session that did the work, which is asked to fix the clash and which the bar shows under.
+  sessionId: string
+  // The turns the session has been asked to fix it in.
+  fixTurns: number
+  // A fix turn is running now.
+  fixing?: true
+  // No more automatic fix: the author stopped the turn, or it could not be asked for or went on.
+  stopped?: true
+}
 
 // What a task remembers about bringing its branch into the local folder's default branch.
 export interface LocalMergeRecord {
@@ -190,20 +226,37 @@ export interface LocalMergeRecord {
   notNowAt?: string
   // The branch tip the last merge was tried at; Merge on its own does not try the same tip again.
   triedAt?: string
-  // Why the last try did not merge, and the branch tip it was made at.
-  refused?: { kind: (typeof LOCAL_MERGE_REFUSALS)[number]; files: string[]; tip: string }
+  // Why the last try did not merge, and the branch tip it was made at; a clash also keeps the
+  // default branch's tip it was found against. clash: the trail of the clash last refused, kept
+  // through an unsaved refusal; none means no automatic fix to wait for.
+  refused?: {
+    kind: LocalMergeRefusal
+    files: string[]
+    tip: string
+    targetTip?: string
+    clash?: ClashTrail
+  }
   // Handed to the orchestrator from the bar under the chat.
   given?: true
 }
 
 // The bar under a session's chat about its work and the local folder. orchestrator: whether the
-// project has one to give the work to; place: the task's place in the orchestrator's merge queue.
+// project has one to give the work to; place: the task's place in the orchestrator's merge queue;
+// current: the branch the folder is on instead of target; waits: the project merges on its own, so
+// the merge runs once the refusal's cause is gone.
 export type LocalMergeBar =
   | { kind: 'none' }
   | { kind: 'ask'; ahead: number; orchestrator: boolean }
   | { kind: 'merged' }
   | { kind: 'in-folder' }
-  | { kind: 'unsaved'; files: string[] }
+  | {
+      kind: 'refused'
+      reason: Exclude<LocalMergeRefusal, 'clash' | 'detached' | 'notOnTarget'>
+      files: string[]
+      waits?: true
+    }
+  | { kind: 'refused'; reason: 'detached'; target: string; waits?: true }
+  | { kind: 'refused'; reason: 'notOnTarget'; current: string; target: string; waits?: true }
   | { kind: 'clash'; files: string[]; orchestrator: boolean }
   | { kind: 'given'; place: number }
 
@@ -240,8 +293,11 @@ export type UsageFailureKind =
 export interface LimitHit {
   stoppedWork?: string[]
   kind?: 'exhausted'
+  family?: ModelFamily
   limitId: string
   window: (typeof LIMIT_WINDOWS)[number] | null
+  // When the hit was recorded: it names the hit while its reset estimate moves.
+  at: string
   resetsAt: string
   estimated: boolean
   error: string
@@ -284,7 +340,7 @@ export const TURN_ORIGINS = [
 export type TurnOrigin = (typeof TURN_ORIGINS)[number]
 
 // Why Moly Lab asked a session to continue; the chat names it on the folded prompt.
-export const CONTINUE_REASONS = ['restart', 'quit', 'switch', 'limit', 'wait'] as const
+export const CONTINUE_REASONS = ['restart', 'quit', 'switch', 'limit', 'wait', 'update'] as const
 export type ContinueReason = (typeof CONTINUE_REASONS)[number]
 
 export const COMPACT_MODES = ['smart', 'fresh', 'native'] as const
@@ -312,6 +368,9 @@ export interface PromptOrigin {
 export interface TurnEnd {
   stoppedWork?: string[]
   retrying?: boolean
+  // Cut off by Moly restarting or quitting, not by the author; a turn that ended on its own while
+  // Moly waited to restart is not.
+  shutdown?: true
   started: boolean
   sessionId: string
   origins: TurnOrigin[]
@@ -325,7 +384,12 @@ export type BeforeTurnHandler = (
   fresh: boolean
 ) => string[]
 export type TurnEndHandler = (event: TurnEnd) => void | Promise<void>
-export type BeforeDispatchHandler = (sessionId: string, pendingIds: string[]) => Promise<void>
+// turnId is the chat turn the dispatched prompt opens.
+export type BeforeDispatchHandler = (
+  sessionId: string,
+  pendingIds: string[],
+  turnId: string
+) => Promise<void>
 // Option values a session asks its agent for as the agent starts.
 export type BeforeStartHandler = (sessionId: string) => Record<string, string>
 // A session that started working while another held the task exclusively.
@@ -413,6 +477,19 @@ export interface GithubAccount {
   createdAt: string
 }
 
+export interface GithubStarState {
+  starred: boolean
+  // null until the first offer, which comes as soon as a GitHub account is connected.
+  nextOfferAt: string | null
+  // The scenes of the current round, the latest last.
+  shown: StarScene[]
+}
+
+export interface StarOffer {
+  accountIds: string[]
+  scene: StarScene
+}
+
 export interface SpaceIdentity extends Identity {
   linearAccountId: string | null
   jiraAccountId: string | null
@@ -458,6 +535,42 @@ export type McpScope = { spaceId: string } | { projectId: string }
 export interface McpOverlay {
   enabled: string[]
   disabled: string[]
+}
+type McpTransport = McpServerConfig['transport']
+export type McpImportSource = 'claude-user' | 'mcp-json' | 'codex'
+// Names of the header or environment secrets; copied ones have a value in the file, missing ones do
+// not. `variables` names the environment variables the file points a missing header to.
+export interface McpImportValues {
+  copied: string[]
+  missing: string[]
+  variables: string[]
+}
+// One server entry found in a Claude Code or Codex file; carries no values. `file` starts with ~ when
+// it is under the home folder. `detail` and `values` are null for an entry Moly cannot read as a server.
+export type McpImportRow = {
+  key: string
+  name: string
+  file: string
+  source: McpImportSource
+  project: string | null
+  detail: string | null
+  values: McpImportValues | null
+} & (
+  | { status: 'new'; transport: McpTransport; reason: null }
+  | { status: 'added'; transport: McpTransport; reason: string }
+  | { status: 'refused'; transport: McpTransport | null; reason: string }
+)
+export interface McpImportScan {
+  rows: McpImportRow[]
+  unreadable: { file: string; reason: string }[]
+}
+export interface McpImportSkip {
+  key: string
+  reason: string
+}
+export interface McpImportResult {
+  state: AppState
+  skipped: McpImportSkip[]
 }
 export interface McpSecretStatus {
   header: boolean | null
@@ -596,11 +709,41 @@ export interface Project {
   name: string
   slug: string
   repoPath: string
+  // Values live only in Moly's secret store; revision goes up with every change of the value.
+  secrets: ProjectSecret[]
   overrides: Partial<Identity> & {
     mcpOverlay?: McpOverlay
     mergePolicy?: MergePolicy
     localMerge?: LocalMergePolicy
   }
+}
+
+export interface ProjectSecret {
+  name: string
+  revision: number
+}
+
+// What the author sees of an agent's request for project secrets: names and the reason, never a value.
+export interface SecretRequest {
+  id: string
+  sessionId: string
+  projectId: string
+  names: string[]
+  purpose: string
+}
+
+export type SecretRequestStatus = 'saved' | 'declined' | 'failed'
+
+// message: why a save failed, for the author only; the agent gets the name and status.
+export interface SecretRequestAnswer {
+  name: string
+  status: SecretRequestStatus
+  message?: string
+}
+
+export interface ProjectSecretStatus {
+  name: string
+  status: 'set' | 'missing' | 'unreadable'
 }
 
 export const TICKET_PROVIDERS = ['linear', 'github', 'jira'] as const
@@ -700,8 +843,17 @@ export interface SavedPreview {
 
 export type ResumeReason = 'restart' | 'connection' | 'sleep' | 'process'
 
+// The provider is retrying a request; `since` is when the first wait of this incident began.
+export interface ProviderRetry {
+  kind: 'rate_limited' | 'busy' | 'reconnecting'
+  attempt?: number
+  maxAttempts?: number
+  since: string
+}
+
 export interface LiveSessionActivity {
   turnStartedAt?: string
+  retry?: ProviderRetry
   switchingAccount?: string
   startingSince?: string
 }
@@ -766,6 +918,8 @@ export interface Session {
   // Set when a Claude turn failed on sign-in: its prompts stay queued and nothing is dispatched
   // until recovery resends them or the author sends a prompt.
   signInWait: { accountId: string | null } | null
+  // The last turn failed with no automatic retry left; the action names the fitting way on.
+  failedTurn: { id: string; action: FailedTurnAction } | null
   id: string
   taskId: string
   agent: AgentKind
@@ -852,6 +1006,10 @@ export interface StoredImage {
   mimeType: PromptImage['mimeType']
 }
 
+// resend: the agent never received the prompt; continue: it did and stopped part way.
+export const FAILED_TURN_ACTIONS = ['resend', 'continue'] as const
+export type FailedTurnAction = (typeof FAILED_TURN_ACTIONS)[number]
+
 export interface PendingPrompt {
   kind?: CompactMode
   process?: CompactProcess
@@ -860,7 +1018,8 @@ export interface PendingPrompt {
   id: string
   sessionId: string
   text: string
-  status: 'queued' | 'dispatched'
+  // 'failed': the prompt of the session's failed turn, kept for Resend.
+  status: 'queued' | 'dispatched' | 'failed'
   createdAt: string
   origin: TurnOrigin
   fromSessionId: string | null
@@ -910,7 +1069,7 @@ export interface Settings {
   keepAwake: (typeof KEEP_AWAKE_MODES)[number]
   lidClosed: LidClosed
   strictHomeLinks: string[] // Paths relative to the real home, shared into strict homes
-  // The CLI versions the Board's update notice was closed on.
+  // The version of each CLI whose installed notice on the update card was closed; null when not closed.
   cliNoticeClosed: VerifiedCliVersions | null
   autoCleanup: AutoCleanup
   // The language of agent-written summaries; null follows the system language.
@@ -920,6 +1079,7 @@ export interface Settings {
   mergePolicy: MergePolicy
   // The skill flow every new session gets a copy of unless its start chooses another.
   newSessionSkillFlowId: string | null
+  keepAgentsUpdated: boolean
 }
 
 export type GeneralSetting = Exclude<
@@ -957,6 +1117,36 @@ export interface CliVersions {
 // The self-check cannot run Grok (it has no default login), so only Claude and Codex are verified.
 export type VerifiedCliVersions = Pick<CliVersions, 'claude' | 'codex'>
 
+/** What Moly's updater last learned about one CLI. Times are ISO strings; null until it happened. */
+export interface CliUpdate {
+  checkedAt: string | null
+  // The version the last check or update found on this machine; null when it is not installed.
+  installed: string | null
+  // The newest version its install channel reported; null when it reports none.
+  latest: string | null
+  // The version the author answered Later for; cleared when Moly starts.
+  later: string | null
+  // No install has ended since the last check of a CLI Moly can update. It does not mean there is an
+  // update: installed and latest tell that.
+  untried: boolean
+  updatedAt: string | null
+  // duringUpdate: an update failed, not only the check for one.
+  failure: { at: string; reason: string; duringUpdate: boolean } | null
+}
+
+/** The agents Moly keeps up to date; Grok has no stable install channel yet. */
+export type UpdatableAgent = Exclude<AgentKind, 'grok'>
+export const UPDATABLE_AGENTS = ['claude', 'codex'] as const satisfies readonly UpdatableAgent[]
+
+export type CliUpdates = Record<UpdatableAgent, CliUpdate>
+
+/** What the updater has saved, the agents it is checking or updating right now, and those of them it is updating. */
+export interface CliUpdateStatus {
+  updates: CliUpdates
+  running: UpdatableAgent[]
+  updating: UpdatableAgent[]
+}
+
 // Why a CLI found on PATH gave no version; null when it gave one or is not installed.
 export type CliReadErrors = Record<AgentKind, string | null>
 
@@ -983,11 +1173,18 @@ export type CliInstallEvent = { type: 'cli-install'; agent: AgentKind } & (
   { state: 'installing' } | CliInstallResult
 )
 
+export interface ProcessIdentity {
+  pid: number
+  startedAt: number
+}
+
 export interface AgentProcess {
   pid: number
   token: string
   // Unix ms; recorded on Windows, where pid + start time tell the agent apart from a reused pid.
   startedAt?: number
+  // Processes of this session that left its group (Mac); a pid counts only while its start time still matches.
+  outside?: ProcessIdentity[]
 }
 
 export type AgentChoice = Pick<SessionConfigSelectOption, 'value' | 'name'>
@@ -1047,6 +1244,13 @@ export interface Schedule {
 
 export type ScheduleInput = Pick<Schedule, 'taskId' | 'agent' | 'prompt' | 'days' | 'time'>
 
+// The last release that ran, and the one it was updated from until the author closes the card
+// that says so.
+export interface RanRelease {
+  version: string
+  updatedFrom: string | null
+}
+
 export interface AppState {
   // Written by Soft quit and Quit now, read once by the next launch.
   closedByQuit?: boolean
@@ -1066,13 +1270,27 @@ export interface AppState {
   aiAccounts: AiAccount[]
   githubAccounts: GithubAccount[]
   settings: Settings
-  // The versions that last passed the self-check; the app never updates a CLI.
+  // The versions that last passed the self-check.
   cliVerified: VerifiedCliVersions
-  frontendTurns: FrontendTurn[]
+  cliUpdates: CliUpdates
+  // The card's offer the author answered Later for: a Moly version or commit, or
+  // '<version> failed'; cleared when Moly starts.
+  molyUpdateLater: string | null
+  // Null until a release build runs.
+  ranRelease: RanRelease | null
+  githubStar: GithubStarState
+  agentTurns: AgentTurn[]
   grokUsage: GrokTurnUsage[]
   cleanupRuns: CleanupRun[]
   agentOffers: Partial<Record<AgentKind, AgentOffer>>
   schedules: Schedule[]
+}
+
+// queuedEntryId names the queued entry that still holds the images; the note reads waiting until
+// it goes out.
+export interface AnswerImages {
+  count: number
+  queuedEntryId?: string
 }
 
 // turnId groups one user prompt with everything up to its turn-end.
@@ -1087,6 +1305,9 @@ export type ChatItem =
       process?: CompactProcess
       reason?: ContinueReason
       compactOutcome?: CompactOutcome
+      // Set on the answer to a question when images went with it. Moly injects the answer, so the
+      // agent's own history never has it.
+      answerImages?: AnswerImages
       // When it was sent; absent on prompts replayed from the agent's history.
       createdAt?: string
     }
@@ -1094,6 +1315,7 @@ export type ChatItem =
       kind: 'agent' | 'thought'
       id: string
       turnId: string
+      messageId?: string // the agent's own id for this message
       content: ContentBlock[]
       createdAt?: string
       durationMs?: number
@@ -1174,10 +1396,38 @@ export interface SessionsContinuedEvent {
 
 export type SkillRequestStatus = 'allowed' | 'denied' | 'failed'
 
+// An update of Moly Lab from its own project, installed at the next restart.
+export interface ReadyUpdate {
+  shortCommit: string
+  tasks: number
+  // Why installing it last failed; no restart tries it again until a retry.
+  failure: string | null
+}
+
+export interface OfferedRelease {
+  version: string
+  // The new version's whole CHANGELOG.md; null when the release came without one.
+  changelog: string | null
+}
+
+// What a release copy knows of newer releases. A failed check keeps an update found earlier.
+export interface ReleaseUpdate {
+  check: { state: 'none' | 'running' | 'done' } | { state: 'failed'; reason: string }
+  found:
+    // downloaded: its signature is accepted, and it installs on a restart or a quit.
+    | (OfferedRelease & { state: 'downloading' | 'downloaded' })
+    // lasting: the hourly check does not try the download again.
+    | { version: string; state: 'failed'; reason: string; lasting: boolean }
+    // Not tried again until the author asks.
+    | { version: string; state: 'install-failed'; reason: string }
+    | null
+}
+
 export type MolyEvent =
-  | { type: 'installed-build'; available: boolean }
-  // tasks: null while no update of Moly Lab from its own project is ready.
-  | { type: 'update-ready'; tasks: number | null }
+  // A newer build installed over the running one, or null.
+  | { type: 'installed-build'; version: string | null }
+  | { type: 'update-ready'; update: ReadyUpdate | null }
+  | { type: 'release-update'; update: ReleaseUpdate }
   | { type: 'restart-state'; running: 'restart' | 'quit' | null }
   | { type: 'space-switch-offer'; sessionId: string; offer: SpaceSwitchOffer | null }
   | { type: 'skill-requests'; requests: SkillRequest[] }
@@ -1191,6 +1441,7 @@ export type MolyEvent =
       message?: string
     }
   | { type: 'skill-updates'; snapshot: SkillUpdatesSnapshot }
+  | { type: 'secret-requests'; requests: SecretRequest[] }
   | SessionsContinuedEvent
   | { type: 'quick-replies'; sessionId: string; value: QuickReplyState | null }
   | { type: 'preview'; preview: PreviewState }
@@ -1243,6 +1494,7 @@ export type MolyEvent =
   | { type: 'permission-resolved'; requestId: string; sessionId: string }
   | { type: 'focus-session'; sessionId: string }
   | { type: 'cli-check'; check: CliCheck }
+  | { type: 'cli-updates'; status: CliUpdateStatus }
   | CliInstallEvent
   | {
       type: 'login-status'
@@ -1284,13 +1536,19 @@ export interface PendingAttention {
 export interface About {
   version: string
   canGoBack: boolean
+  release: boolean
   builtAt: string
   changelog: string
 }
 
+// steerError: the prompt that follows a deny or an answer stayed queued because it could not be
+// steered into the current turn. imagesError: the images with an answer could not be queued. In
+// both cases the deny or answer itself went.
 export interface PromptReceipt {
   warning?: 'another-agent-active'
   queued?: true
+  steerError?: string
+  imagesError?: string
 }
 
 export interface NewTaskInput {
@@ -1390,8 +1648,14 @@ export interface MolyApi {
   /** Reveals a zip exportDiagnostics saved in this run. */
   showDiagnostics(path: string): Promise<void>
   goBackToPrevious(): Promise<void>
-  installedVersion(): Promise<boolean>
-  readyUpdateTasks(): Promise<number | null>
+  installedVersion(): Promise<string | null>
+  readyUpdate(): Promise<ReadyUpdate | null>
+  /** Null in a copy that does not update from releases. */
+  releaseUpdate(): Promise<ReleaseUpdate | null>
+  checkReleaseUpdate(): Promise<void>
+  retryMolyUpdate(): Promise<void>
+  postponeMolyUpdate(offer: string): Promise<void>
+  closeMolyUpdatedCard(): Promise<void>
   setUnsentDraft(present: boolean): Promise<void>
   listConfigScopes(): Promise<{ scope: ConfigScope; label: string }[]>
   readConfig(scope: ConfigScope, vendor: ConfigVendor): Promise<ConfigItem[]>
@@ -1483,8 +1747,14 @@ export interface MolyApi {
   readSkillFlowTotals(): Promise<SkillFlowTotals[]>
   fixRemarkAnyway(sessionId: string, itemId: string, findingId: string): Promise<void>
   dismissWorkLook(sessionId: string, itemId: string): Promise<void>
+  runWorkStepAgain(sessionId: string, itemId: string, step: string): Promise<void>
+  skipWorkStep(sessionId: string, itemId: string, step: string): Promise<void>
+  unskipWorkStep(sessionId: string, itemId: string, step: string): Promise<void>
+  closeWorkItem(sessionId: string, itemId: string): Promise<void>
+  reopenWorkItem(sessionId: string, itemId: string): Promise<void>
   editSkillFlow(sessionId: string, skills: string[]): Promise<PresetResult | null>
   turnOffSkillFlow(sessionId: string): Promise<void>
+  restoreWorkTools(sessionId: string): Promise<void>
   checkUncheckedChanges(sessionId: string): Promise<void>
   navigatePreview(sessionId: string, input: string): Promise<void>
   previewHistory(sessionId: string, action: PreviewHistoryAction): Promise<void>
@@ -1495,14 +1765,26 @@ export interface MolyApi {
   getLimits(): Promise<LimitSnapshot[]>
   getTestProgress(): Promise<TestProgress>
   refreshLimits(limitId: string): Promise<UsageFailureKind | null>
+  readLimitHistory(accountId: string): Promise<AccountLimitHistory>
   updateSpaceIdentity(spaceId: string, identity: SpaceIdentity): Promise<AppState>
   updateProjectOverrides(projectId: string, overrides: ProjectOverridesInput): Promise<AppState>
+  saveProjectSecret(projectId: string, name: string, value: string): Promise<AppState>
+  removeProjectSecret(projectId: string, name: string): Promise<AppState>
+  projectSecretStatus(projectId: string): Promise<ProjectSecretStatus[]>
+  readSecretRequests(): Promise<SecretRequest[]>
+  // values: null declines the request; a name left out is declined.
+  resolveSecretRequest(
+    id: string,
+    values: Record<string, string> | null
+  ): Promise<SecretRequestAnswer[]>
   saveMcpServer(input: {
     server: McpServerInput
     secrets?: { header?: string; env?: Record<string, string> }
   }): Promise<AppState>
   removeMcpServer(serverId: string): Promise<AppState>
   mcpSecretStatus(serverId: string): Promise<McpSecretStatus>
+  scanMcpImports(): Promise<McpImportScan>
+  importMcpServers(spaceId: string, keys: string[]): Promise<McpImportResult>
   assignMcpServer(scope: McpScope, serverId: string, on: boolean): Promise<AppState>
   listPlugins(spaceId?: string): Promise<InstalledPlugin[]>
   setSpacePlugins(spaceId: string, overlay: PluginOverlay): Promise<AppState>
@@ -1522,6 +1804,7 @@ export interface MolyApi {
   getPendingAttention(): Promise<PendingAttention>
   createSpace(name: string, look?: SpaceLookValue): Promise<Space>
   renameSession(sessionId: string, name: string): Promise<AppState>
+  renameProject(projectId: string, name: string): Promise<AppState>
   projectLocation(): Promise<ProjectLocation>
   pickProjectParent(parentPath: string): Promise<string | null>
   checkProjectFolder(parentPath: string, name: string): Promise<string | null>
@@ -1610,6 +1893,9 @@ export interface MolyApi {
   notNowLocalMerge(taskId: string): Promise<void>
   giveLocalMergeToOrchestrator(sessionId: string, way: HandOverWay): Promise<void>
   askSessionToFix(sessionId: string): Promise<void>
+  askToCommit(sessionId: string): Promise<void>
+  // Stop on a running clash fix: no more automatic fix turns, and the bar shows.
+  stopLocalMergeFix(taskId: string): Promise<void>
   // Asks where to save; a cancel saves nothing.
   saveLocalMergePatch(taskId: string): Promise<void>
   openProjectFolder(projectId: string): Promise<void>
@@ -1620,7 +1906,8 @@ export interface MolyApi {
     o?: { allGithub?: boolean; githubOnly?: boolean }
   ): Promise<TicketList[]>
   createTaskFromTicket(input: TicketTaskInput): Promise<{ task: Task; session: Session }>
-  openExternal(url: string): Promise<void>
+  // Resolves to a line to show when the link went to the built-in browser instead of the default one.
+  openExternal(url: string): Promise<string | null>
   openStorage(): Promise<void>
   showStorageFolder(key: StorageKey): Promise<void>
   freeStorage(requests: FreeRequest[]): Promise<void>
@@ -1632,6 +1919,7 @@ export interface MolyApi {
   }): Promise<{ session: Session; warning?: 'another-agent-active' }>
   archiveSession(sessionId: string): Promise<void>
   restoreSession(sessionId: string): Promise<void>
+  forkSession(sessionId: string, turnId: string): Promise<Session>
   clearPreviousSessions(taskId: string): Promise<void>
   saveSchedule(input: ScheduleInput): Promise<void>
   removeSchedule(taskId: string): Promise<void>
@@ -1650,6 +1938,7 @@ export interface MolyApi {
   dismissQuickReplies(sessionId: string, id: string): Promise<void>
   sendQuickReply(sessionId: string, id: string, choice: number[]): Promise<PromptReceipt>
   sendPrompt(sessionId: string, text: string, images?: PromptImage[]): Promise<PromptReceipt>
+  retryFailedTurn(sessionId: string, failedTurnId: string): Promise<PromptReceipt>
   controlGoal(sessionId: string, action: GoalAction): Promise<PromptReceipt>
   cancel(sessionId: string): Promise<void>
   setPromptEditing(sessionId: string, id: string, editing: boolean): Promise<void>
@@ -1662,6 +1951,12 @@ export interface MolyApi {
   askTask(sessionId: string, taskId: string): Promise<void>
   taskOutput(sessionId: string, taskId: string): Promise<string>
   respondPermission(requestId: string, optionId: string | null): Promise<void>
+  denyWithReason(
+    sessionId: string,
+    requestId: string,
+    text: string,
+    images?: PromptImage[]
+  ): Promise<PromptReceipt>
   compact(sessionId: string, options?: { mode: CompactMode }): Promise<CompactResult>
   readHandover(file: string): Promise<string>
   writeHandover(file: string, text: string): Promise<void>
@@ -1670,6 +1965,13 @@ export interface MolyApi {
   getOptions(sessionId: string): Promise<SessionConfigOption[]>
   getCliCheck(): Promise<CliCheck>
   runSelfCheck(): Promise<CliCheck>
+  getCliUpdates(): Promise<CliUpdateStatus>
+  /** Checks both CLIs now, whatever the day's last check found; settles when the checks and any update end. */
+  checkCliUpdates(): Promise<CliUpdateStatus>
+  /** Updates the CLI now and restarts its sessions around it; settles when it ends, a failure is in the status. */
+  updateCli(agent: UpdatableAgent): Promise<CliUpdateStatus>
+  /** Puts off the version now offered until Moly's next launch. */
+  postponeCliUpdate(agent: UpdatableAgent): Promise<void>
   installCli(agent: AgentKind): Promise<void>
   rememberSelection(selection: RememberedSelection): Promise<void>
   forgetOpenedChat(sessionId: string): Promise<void>
@@ -1698,6 +2000,11 @@ export interface MolyApi {
   renameAccount(vendor: Vendor, id: string, name: string): Promise<AppState>
   removeAccount(kind: AccountKind, id: string): Promise<AppState>
   checkAccounts(): Promise<AccountHealth[]>
+  /** Which accounts to ask for a GitHub star now, and in which scene; null when it is not time. */
+  offerStar(): Promise<StarOffer | null>
+  /** The question is on screen: its scene counts as shown, and the next one is days away. */
+  starShown(scene: StarScene): Promise<void>
+  giveStar(accountId: string): Promise<void>
   getPins(sessionId: string): Promise<PinsState>
   setFrontendOpen(sessionId: string, open: boolean): Promise<PinsState>
   setPickerMode(sessionId: string, mode: PickerMode | null): Promise<PinsState>
@@ -1707,7 +2014,10 @@ export interface MolyApi {
   removePin(sessionId: string, pinId: string): Promise<void>
   clearPins(sessionId: string): Promise<void>
   sendFrontendBatch(sessionId: string, input: BatchInput): Promise<PromptReceipt>
-  revertFrontendTurn(taskId: string, turnId: string): Promise<void>
+  revertAgentTurn(taskId: string, turnId: string): Promise<void>
+  previewRestore(taskId: string, turnId: string, point: RestorePoint): Promise<RestorePreview>
+  restoreFiles(taskId: string, turnId: string, point: RestorePoint): Promise<void>
+  undoRestore(taskId: string, restoreId: string): Promise<void>
   inspectPin(sessionId: string, pinId: string): Promise<Inspector>
   previewEdit(sessionId: string, pinId: string, edit: StyleEdit): Promise<EditState>
   cancelEdit(sessionId: string): Promise<void>
@@ -1896,7 +2206,7 @@ export interface CheckerRole {
 
 export const WORK_STATES = ['building', 'checking', 'done', 'stuck'] as const
 export type WorkState = (typeof WORK_STATES)[number]
-export const WORK_STEP_STATUSES = ['waiting', 'passed', 'self-check'] as const
+export const WORK_STEP_STATUSES = ['waiting', 'passed', 'self-check', 'skipped'] as const
 export const WORK_FIXES = ['none', 'waiting', 'passed'] as const
 
 // The state.json summary of a work item; its findings and decisions live in the chain's checks file.
@@ -1918,10 +2228,14 @@ export interface WorkItem {
   // once the item carries on.
   stuckReason?: string
   stuckKind?: StopKind
+  // The author closed the item with its findings so far; it is done but was never counted.
+  closed?: true
   // Opened with a session made for a ticket and not yet taken by the builder's start_work.
   forTicket?: true
   // The commit the worktree was at when the last check of this item came in.
   checkedAt?: string
+  // When Moly last accepted work_built, a check report or fixes for it; absent until the first.
+  lastReportAt?: string
   // Set on an item that re-checks the fixes of an earlier one.
   recheck?: WorkRecheck
 }
@@ -1966,6 +2280,9 @@ export interface SessionWork {
   unchecked: string[]
   // The branch tip is reachable from the default branch; set at turn end.
   landed?: true
+  // The flow the open items keep running under after the session's flow was turned off; read only
+  // while one is open, and left in place once they are all done, since a done item never reopens.
+  flow?: SessionSkillFlow
 }
 
 export interface WorkRemark {

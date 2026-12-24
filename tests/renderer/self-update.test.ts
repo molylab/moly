@@ -9,9 +9,20 @@ import { flush, mockMoly, render } from '../fixtures/dom'
 
 async function shown(
   ownSource: boolean,
-  platform: Platform = 'mac'
+  platform: Platform = 'mac',
+  release = false
 ): Promise<{ container: HTMLElement; changed: ReturnType<typeof vi.fn> }> {
-  mockMoly({ platform, readIsMolyLabSource: async () => ownSource })
+  mockMoly({
+    platform,
+    readIsMolyLabSource: async () => ownSource,
+    getAbout: async () => ({
+      version: '0.1.3',
+      canGoBack: false,
+      release,
+      builtAt: '2026-12-23',
+      changelog: ''
+    })
+  })
   const changed = vi.fn()
   const { container } = render(
     createElement(SelfUpdate, {
@@ -24,10 +35,10 @@ async function shown(
   return { container, changed }
 }
 
-it("offers the switch, off, in Moly Lab's own source and turns it on", async () => {
+it("offers the switch, off, in Moly's own source and turns it on", async () => {
   const { container, changed } = await shown(true)
   const toggle = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Update Moly Lab from its own project"]'
+    '[aria-label="Update Moly from its own project"]'
   )
   expect(toggle?.getAttribute('aria-checked')).toBe('false')
   await act(async () => toggle?.click())
@@ -42,4 +53,9 @@ it('says to run the new installer on Windows instead of offering the switch', as
   const { container } = await shown(true, 'windows')
   expect(container.querySelector('[role="switch"]')).toBeNull()
   expect(container.textContent).toContain(t('orchestrator.selfUpdate.manualOnWindows'))
+})
+
+it('offers nothing about updates from source in a release copy', async () => {
+  for (const platform of ['mac', 'windows'] as const)
+    expect((await shown(true, platform, true)).container.textContent).toBe('')
 })

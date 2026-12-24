@@ -162,10 +162,10 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       name: 'Повний доступ',
       description: 'Ніколи не питає перед змінами чи командами',
       claude:
-        'Виконує кожну зміну й команду без питань. Moly Lab також схвалює ті кілька перевірок, які Claude все ж піднімає.',
+        'Виконує кожну зміну й команду без питань. Moly також схвалює ті кілька перевірок, які Claude все ж піднімає.',
       codex:
         'Ніколи не питає. Зміни й команди виконуються в пісочниці, що пише лише у worktree і тимчасові папки, з доступом до мережі.',
-      grok: 'Moly Lab схвалює кожен запит Grok: команди й зміни файлів будь-де на диску.'
+      grok: 'Moly схвалює кожен запит Grok: команди й зміни файлів будь-де на диску.'
     }
   },
   chatText: {
@@ -187,7 +187,8 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     queued: 'У черзі',
     idle: 'Без роботи',
     info: 'Інформація',
-    warning: 'Попередження'
+    warning: 'Попередження',
+    disconnected: 'Немає зв’язку'
   },
   newSession: {
     title: 'Нова сесія в «{task}»',
@@ -231,6 +232,7 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       list_skills: 'Показав навички',
       skill_status: 'Прочитав стан навички',
       request_skill: 'Запросив навичку',
+      request_secret: 'Запросив секрети',
       start_work: 'Почав роботу',
       work_built: 'Завершив збірку',
       report_check: 'Повідомив про перевірку',
@@ -312,7 +314,7 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     archivedBar: 'Ця сесія в архіві.',
     failed: {
       title: 'Цей чат не вдалося показати',
-      body: 'Решта Moly працює. Після перезапуску Moly не відкриє цей чат сам.',
+      body: 'Решта Moly працює. Після перезапуску Moly не відкриє цей чат сама.',
       close: 'Закрити цей чат'
     },
     waitingForConnection: 'Чекаємо на з’єднання',
@@ -322,6 +324,12 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     liveCompacting: 'Стискання…',
     liveSwitching: 'Перемикаємо на {account}…',
     liveTool: 'Виконується: {title}',
+    retryRateLimited: 'Ліміт запитів · повтор',
+    retryBusy: 'Сервер зайнятий · повтор',
+    retryReconnecting: 'Зв’язок з {agent} втрачено · повтор',
+    retryCount: '({attempt}/{max})',
+    retryTitle: '{label} {count}',
+    retryWaited: 'минуло {time}',
     reconnecting: 'Повторне з’єднання…',
     starting: '{agent} запускається…',
     openImage: 'Відкрити зображення',
@@ -342,6 +350,9 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     highlightFailed: 'Не вдалося підсвітити код',
     fileLinkMissing: 'Файлу за посиланням не існує',
     openLinkFailed: 'Не вдалося відкрити посилання в браузері',
+    openedUncheckedInBuiltInBrowser:
+      'Moly не вдалося перевірити {app}, тому посилання відкрилося в {browser}',
+    openedInBuiltInBrowser: 'Moly не відкриває посилання в {app}, тому це відкрилося в {browser}',
     permissionsFallback:
       '{agent} не може використати режим «{wanted}»: {reason}. Ця сесія працює в режимі «{mode}». {modeLine}',
     permissionsReasonModel: 'ця модель його не підтримує',
@@ -355,16 +366,17 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     handoverWritten: 'Передачу написано',
     openNewSession: 'Відкрити нову сесію',
     continuedHereLine: 'Продовжено роботу у worktree',
-    addedContextLine: 'Moly Lab додав примітку до вашого повідомлення',
+    addedContextLine: 'Moly додала примітку до вашого повідомлення',
     continuedLine: 'Продовжено з попередньої сесії',
-    restartedLine: 'Moly Lab перезапустився й попросив продовжити',
-    reopenedLine: 'Moly Lab відкрився знову й попросив продовжити',
-    switchedLine: 'Moly Lab перемкнув акаунт і попросив продовжити',
-    limitResetLine: 'Ліміт оновився, і Moly Lab попросив продовжити',
-    askedToContinueLine: 'Moly Lab попросив продовжити',
-    waitMovedOnLine: 'Робочий пункт чекає на вас, тож Moly Lab попросив рухатися далі',
-    handoffRequestedLine: 'Moly Lab попросив передачу',
-    transferRequestedLine: 'Moly Lab передав роботу цьому агентові',
+    restartedLine: 'Moly перезапустилася й попросила продовжити',
+    reopenedLine: 'Moly відкрилася знову й попросила продовжити',
+    switchedLine: 'Moly перемкнула акаунт і попросила продовжити',
+    updatedLine: 'Moly зупинила агента для оновлення й попросила продовжити',
+    limitResetLine: 'Ліміт оновився, і Moly попросила продовжити',
+    askedToContinueLine: 'Moly попросила продовжити',
+    waitMovedOnLine: 'Робочий пункт чекає на вас, тож Moly попросила рухатися далі',
+    handoffRequestedLine: 'Moly попросила передачу',
+    transferRequestedLine: 'Moly передала роботу цьому агентові',
     adapterNotice: '{title}: {description}',
     tasksStopped: {
       one: 'Ви зупинили {count} фонове завдання',
@@ -372,15 +384,21 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       many: 'Ви зупинили {count} фонових завдань'
     },
     tasksStoppedByAccountSwitch: {
-      one: 'Moly Lab зупинив {count} фонове завдання, щоб перемкнути акаунт',
-      few: 'Moly Lab зупинив {count} фонові завдання, щоб перемкнути акаунт',
-      many: 'Moly Lab зупинив {count} фонових завдань, щоб перемкнути акаунт'
+      one: 'Moly зупинила {count} фонове завдання, щоб перемкнути акаунт',
+      few: 'Moly зупинила {count} фонові завдання, щоб перемкнути акаунт',
+      many: 'Moly зупинила {count} фонових завдань, щоб перемкнути акаунт'
     },
     tasksStoppedByRestart: {
-      one: 'Moly Lab перезапустився й зупинив {count} фонове завдання',
-      few: 'Moly Lab перезапустився й зупинив {count} фонові завдання',
-      many: 'Moly Lab перезапустився й зупинив {count} фонових завдань'
+      one: 'Moly перезапустилася й зупинила {count} фонове завдання',
+      few: 'Moly перезапустилася й зупинила {count} фонові завдання',
+      many: 'Moly перезапустилася й зупинила {count} фонових завдань'
     },
+    tasksStoppedByUpdate: {
+      one: 'Moly зупинила {count} фонове завдання для оновлення',
+      few: 'Moly зупинила {count} фонові завдання для оновлення',
+      many: 'Moly зупинила {count} фонових завдань для оновлення'
+    },
+    movedToUpdate: 'Ця сесія тепер працює на {agent} {version}',
     backgroundStopped: 'Зупинено: {work}',
     stoppedFromSession: 'Зупинено із сесії «{name}»',
     viewHandover: 'Переглянути передачу',
@@ -407,6 +425,20 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     steps: { one: '{count} крок', few: '{count} кроки', many: '{count} кроків' },
     stepsSummary: '{steps} · {duration}',
     composerLabel: 'Повідомлення',
+    hiddenRemoved: {
+      one: 'Видалено {count} прихований символ',
+      few: 'Видалено {count} приховані символи',
+      many: 'Видалено {count} прихованих символів'
+    },
+    hiddenKinds: {
+      tag: 'теги Unicode',
+      direction: 'керування напрямком тексту',
+      'zero-width': 'символи нульової ширини',
+      'variation-selector': 'зайві селектори варіантів',
+      control: 'керівні символи',
+      other: 'невидимі заповнювачі'
+    },
+    hiddenDismiss: 'Закрити',
     skillMenu: 'Навички',
     skillMenuNone: 'Тут не ввімкнено жодної навички.',
     skillMenuOpen: 'Відкрити це місце в «Навичках»',
@@ -417,8 +449,14 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     anotherAgent: '{name} теж працює в папці цього worktree і може змінювати ті самі файли.',
     errorTitle: 'Сесію зупинено',
     notStartedTitle: '{agent} не запустився',
+    failedTurn: {
+      resend: { title: 'Не доставлено {agent}', action: 'Надіслати знову', busy: 'Надсилаю…' },
+      continue: { title: '{agent} зупинився посередині', action: 'Продовжити', busy: 'Продовжую…' }
+    },
     copyPath: 'Копіювати шлях',
     mcpSkipped: '{name}: {reason} — сервер не запущено',
+    secretMissing: 'Запущено без секрету проєкту {name}: {reason}',
+    secretNoValue: 'значення не збережено',
     isolationRefused:
       'Відхилено «{title}»: дія торкається файлів входу або Keychain, закритих для цієї сесії',
     outputTruncated: '… попередній вивід обрізано',
@@ -509,6 +547,18 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       few: '{count} зображення',
       many: '{count} зображень'
     },
+    answerSent: {
+      one: '{count} зображення надіслано',
+      few: '{count} зображення надіслано',
+      many: '{count} зображень надіслано'
+    },
+    answerSentWhy: 'разом із вашою відповіддю',
+    answerWaiting: {
+      one: '{count} зображення чекає',
+      few: '{count} зображення чекають',
+      many: '{count} зображень чекають'
+    },
+    answerWaitingWhy: 'до кінця цього ходу',
     converting: 'Зачекайте, поки зображення будуть готові, і надішліть.',
     unsupportedType: 'Можна додати лише зображення PNG, JPEG, GIF і WebP.',
     unreadable: 'Не вдалося прочитати це зображення.',
@@ -518,7 +568,6 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       'GIF надсилаються без змін, тож мають бути не більші за 2000 px по стороні й 3,75 МБ.',
     tooMany: 'Одне повідомлення може містити щонайбільше 20 зображень.',
     messageTooLarge: 'Разом ці зображення важать понад 20 МБ. Приберіть частину й надішліть.',
-    notKept: 'Зображення з невдалого запиту не збережено. Додайте їх знову, щоб повторити.',
     offer: {
       title: 'Знімок екрана в буфері обміну',
       size: '{width} × {height} px',
@@ -538,8 +587,8 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     removePin: 'Прибрати позначку {n}',
     clear: 'Очистити позначки',
     notOnPage: 'Немає на цій сторінці',
-    unreadable: 'Сторінка надіслала виділення, яке Moly Lab не зміг прочитати',
-    unreadableReply: 'Сторінка надіслала відповідь, яку Moly Lab не зміг прочитати',
+    unreadable: 'Сторінка надіслала виділення, яке Moly не змогла прочитати',
+    unreadableReply: 'Сторінка надіслала відповідь, яку Moly не змогла прочитати',
     pageChanged: 'Сторінка змінилася, перш ніж відповісти. Спробуйте ще раз.',
     pageStalled:
       'Сторінка перестала відповідати. «Вибір» запрацює знову після її перезавантаження.',
@@ -562,7 +611,7 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       few: '{count} елементи, створені цим рядком',
       many: '{count} елементів, створених цим рядком'
     },
-    sourceOtherOrigin: 'Moly Lab читає код лише з того самого origin, що й попередній перегляд',
+    sourceOtherOrigin: 'Moly читає код лише з того самого origin, що й попередній перегляд',
     sourceTooLarge: '{url} більший за {max} МіБ',
     sourceStatus: 'Відповідь від {url}: {status}',
     sourceTimeout: '{url} не відповів за {seconds} с',
@@ -574,6 +623,8 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     cropChip: 'Фрагмент',
     snapshotChip: 'Знімок',
     cropFailed: 'Не вдалося виміряти область, тому фрагмента немає',
+    cropResized:
+      'Вікно попереднього перегляду весь час змінювало розмір, тому фрагмента немає. Позначте ще раз.',
     cropStale: 'Сторінка перезавантажилася до того, як зроблено фрагмент. Позначте ще раз.',
     captureMissing:
       'Позначка {n} без зображення, бо знімок не вдався. Позначте ще раз або приберіть її.',
@@ -627,11 +678,94 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     interrupted: 'Застосунок закрився під час цього надсилання',
     turnGone: 'Цього надсилання вже немає в списку',
     turnNotRevertable: 'Це надсилання не можна повернути',
+    restoreConflict:
+      'Ці файли змінилися після останньої відповіді, тому нічого не відновлено: {files}',
+    nothingToRestore: 'Файли вже збігаються з цією точкою',
+    notARestore: 'Це не відновлення',
+    undoRestoreConflict: 'Ці файли змінилися після відновлення, тому його не скасовано: {files}',
     consoleErrors: 'Помилки консолі',
     consoleEditErrors: 'Помилки консолі після зміни',
     noConsoleErrors: 'Немає помилок консолі для надсилання',
     sendConsoleErrors: 'Надіслати агентові',
     dismissConsoleErrors: 'Сховати'
+  },
+  rewind: {
+    restore: 'Повернути файли',
+    fork: 'Відгалузити звідси',
+    files: { one: '{count} файл', few: '{count} файли', many: '{count} файлів' },
+    running: 'Відповідь триває. Стане доступно, коли вона завершиться',
+    busy: 'Повернення чекає, доки завершить {chats}',
+    noPointFailed: 'Немає точки повернення: {reason}',
+    noPointDropped: 'Немає точки повернення: зберігаються лише останні {count} відповідей',
+    noPointNone: 'Для цієї відповіді точку повернення не збережено',
+    undone: 'Скасовано',
+    restoreTitle: 'Повернути файли до стану перед цією відповіддю?',
+    undoes: 'Скасовує цю відповідь і всі наступні',
+    edited: 'Повернеться',
+    created: 'Видалиться',
+    deleted: 'Відновиться',
+    more: {
+      one: 'і ще {count} файл',
+      few: 'і ще {count} файли',
+      many: 'і ще {count} файлів'
+    },
+    otherChats: 'Також скасовує роботу з {chats}',
+    safe: 'Історія git, індекс і гілки не змінюються. Moly зберігає страхувальну копію, тож повернення можна скасувати.',
+    restoreCount: {
+      one: 'Повернути {count} файл',
+      few: 'Повернути {count} файли',
+      many: 'Повернути {count} файлів'
+    },
+    restoring: 'Повертаю…',
+    nothing: 'Файли вже такі, якими були перед цією відповіддю.',
+    loading: 'Перевіряю файли…',
+    blockedTitle: {
+      one: 'Не можна повернути: ви змінили {count} файл',
+      few: 'Не можна повернути: ви змінили {count} файли',
+      many: 'Не можна повернути: ви змінили {count} файлів'
+    },
+    blockedBody:
+      'Ви редагували ці файли після відповіді, і повернення втратило б ваші зміни. Нічого не змінено.',
+    blockedRow: 'Ви змінили цей файл',
+    blockedHint: 'Скасуйте свою зміну або перенесіть файл, потім спробуйте знову.',
+    blocks: {
+      one: 'Заважає {count} файл',
+      few: 'Заважають {count} файли',
+      many: 'Заважають {count} файлів'
+    },
+    changingFiles: 'Файли, які зміняться',
+    blockingFiles: 'Файли, які заважають поверненню',
+    forkBodyQuote:
+      'Відкриває поруч новий чат, який пам’ятає розмову до «{quote}» включно. Цей чат не змінюється.',
+    forkName: 'Відгалуження від {name}',
+    forkedFrom: 'Відгалужено від «{name}». Той чат не змінився.',
+    newChat: 'Новий чат: «{name}»',
+    forkTitle: 'Повернутися до цієї відповіді',
+    forkBody:
+      'Відкриває поруч новий чат, який пам’ятає розмову до цієї відповіді включно. Цей чат не змінюється.',
+    withFiles: 'Повернути й файли',
+    withFilesOn: 'Увімк.: файли повернуться до стану перед цією відповіддю.',
+    withFilesOff: 'Вимк.: файли залишаться як зараз.',
+    on: 'Увімк.',
+    off: 'Вимк.',
+    forkCta: 'Відгалузити',
+    forkRestoreCta: {
+      one: 'Відгалузити й повернути {count} файл',
+      few: 'Відгалузити й повернути {count} файли',
+      many: 'Відгалузити й повернути {count} файлів'
+    },
+    openFork: 'Відкрити новий чат',
+    forking: 'Відгалужую…',
+    forkedNotRestored: 'Новий чат створено, але файли не повернулися: {message}',
+    restored: 'Файли повернулися до стану перед цією відповіддю',
+    thisReply: 'ця відповідь',
+    laterToo: {
+      one: 'ця відповідь і ще {count}',
+      few: 'ця відповідь і ще {count}',
+      many: 'ця відповідь і ще {count}'
+    },
+    undo: 'Скасувати',
+    undoing: 'Скасовую…'
   },
   folderAccess: {
     refused: 'macOS заборонила доступ до вашої папки «{folder}»',

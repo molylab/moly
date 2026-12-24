@@ -20,8 +20,10 @@ export type RollbackStep = (typeof ROLLBACK_STEPS)[number]
 export type Step = InstallStep | RollbackStep
 
 const pathsSchema = z.object({
-  // The installed app, replaced in place.
+  // Where the new app goes: beside the installed one, under the name its build gave it.
   app: z.string(),
+  // The installed app being replaced; absent means app is replaced in place.
+  replaced: z.string().optional(),
   // The prepared app; its parent folder is the update's folder inside the state folder.
   update: z.string(),
   state: z.string(),
@@ -37,13 +39,26 @@ export const journalSchema = z.object({
   // An installed update keeps the previous app and the state copy, for the author to go back to.
   phase: z.enum(['install', 'installed', 'rollback', 'rolled-back', 'stuck']),
   pending: z.array(z.enum([...INSTALL_STEPS, ...ROLLBACK_STEPS])),
-  // Why the update was undone; none when the author asked to go back.
-  reason: z.string().optional()
+  // Why the update was undone, or why undoing it got stuck.
+  reason: z.string().optional(),
+  // The author asked to go back, so the update itself did not fail.
+  goingBack: z.boolean().optional()
 })
 
 export type InstallPaths = z.infer<typeof pathsSchema>
 export type Journal = z.infer<typeof journalSchema>
 
+export function replacedApp(paths: Pick<InstallPaths, 'app' | 'replaced'>): string {
+  return paths.replaced ?? paths.app
+}
+
+// Whether the new app goes under another name than the one it replaces. APFS ignores case, so a
+// name that only changes case is the same bundle path.
+export function renamedInstall(paths: Pick<InstallPaths, 'app' | 'replaced'>): boolean {
+  return replacedApp(paths).toLowerCase() !== paths.app.toLowerCase()
+}
+
+// The previous app is kept under its own name, so going back puts it where it was.
 export function installLayout(paths: InstallPaths): {
   staged: string
   stagedPartial: string
@@ -60,11 +75,12 @@ export function installLayout(paths: InstallPaths): {
 } {
   const folder = dirname(paths.app)
   const name = basename(paths.app, '.app')
+  const replaced = basename(replacedApp(paths), '.app')
   return {
     staged: join(folder, `.${name}.new.app`),
     stagedPartial: join(folder, `.${name}.new.partial`),
-    previous: join(folder, `${name} (previous).app`),
-    kept: join(folder, `.${name}.previous.app`),
+    previous: join(folder, `${replaced} (previous).app`),
+    kept: join(folder, `.${replaced}.previous.app`),
     stateBackup: join(paths.work, 'state'),
     statePartial: join(paths.work, 'state.partial'),
     failedState: join(paths.work, 'state.failed'),
@@ -91,7 +107,8 @@ export function rollBack(journal: Journal, reason?: string): Journal {
       (step === 'restore-app' && done.includes('keep-previous')) ||
       step === 'clean'
   )
-  return { ...journal, phase: 'rollback', pending, ...(reason === undefined ? {} : { reason }) }
+  const why = reason === undefined ? { goingBack: true } : { reason }
+  return { ...journal, phase: 'rollback', pending, ...why }
 }
 
 export function installed(journal: Journal): Journal {
@@ -131,14 +148,22 @@ export function recovery(journal: Journal | null, helperAlive: boolean): Recover
   return { kind: 'wait' }
 }
 
-// What the author is told about a finished rollback or a stuck install, and what the orchestrator
-// log records of it.
+export interface InstallReport {
+  message: string
+  event: OrchestratorEvent
+  // Null when the author asked to go back, even if that got stuck: the update did not fail.
+  failed: { commit: string; reason: string } | null
+}
+
+// What the author is told about a finished rollback or a stuck install, what the orchestrator log
+// records of it, and what is held back from installing again.
 export function installReport(
   done: Extract<Recovery, { kind: 'rolled-back' | 'stuck' }>,
   at: string
-): { message: string; event: OrchestratorEvent } {
+): InstallReport {
   const { journal } = done
   const { commit, reason } = journal
+  const failed = journal.goingBack || reason === undefined ? null : { commit, reason }
   if (done.kind === 'stuck')
     return {
       message: t('orchestrator.update.install.stuck', {
@@ -148,12 +173,14 @@ export function installReport(
         kept: installLayout(journal.paths).kept,
         work: journal.paths.work
       }),
-      event: { type: 'update-stuck', commit, reason: reason ?? '', at }
+      event: { type: 'update-stuck', commit, reason: reason ?? '', at },
+      failed
     }
   return {
     message: reason
       ? t('orchestrator.update.install.rolledBack', { commit, reason })
       : t('orchestrator.update.install.wentBack', { commit }),
-    event: { type: 'update-rolled-back', commit, ...(reason ? { reason } : {}), at }
+    event: { type: 'update-rolled-back', commit, ...(reason ? { reason } : {}), at },
+    failed
   }
 }

@@ -1,4 +1,4 @@
-import { terminateProcessGroup } from '../../src/main/agents/process-group'
+import { endAgentProcesses } from '../../src/main/agents/end-agent-processes'
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,19 +6,30 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isAirUpdate } from '../../src/main/agents/air'
 import type { UpdateEnvelope } from '../../src/main/agents/air'
-import { AcpSession, type StartOptions } from '../../src/main/agents/acp-session'
+import type { AgentProcess } from '../../src/shared/types'
+import {
+  AGENT_GROUP_MARKER,
+  loadProcessSnapshot,
+  type SnapshotRow
+} from '../../src/main/agents/process-snapshot'
+import { AcpSession, type AcpMeta, type StartOptions } from '../../src/main/agents/acp-session'
 import { claudeSessionMeta } from '../../src/main/agents/claude-session-meta'
 import { writeSandboxProfile } from '../../src/main/grok/sandbox-file'
 import { t } from '../../src/renderer/src/strings/t'
 import { solidPng } from '../fixtures/png'
 import { fakeAgentCommand } from '../fixtures/fake-agent-command'
+import { running } from '../fixtures/running'
 
-vi.mock('../../src/main/agents/process-group', async (original) => ({
-  ...(await original<typeof import('../../src/main/agents/process-group')>()),
-  terminateProcessGroup: vi.fn(
-    (await original<typeof import('../../src/main/agents/process-group')>()).terminateProcessGroup
+vi.mock('../../src/main/agents/end-agent-processes', async (original) => ({
+  endAgentProcesses: vi.fn(
+    (await original<typeof import('../../src/main/agents/end-agent-processes')>()).endAgentProcesses
   )
 }))
+
+vi.mock('../../src/main/agents/process-snapshot', async (original) => {
+  const actual = await original<typeof import('../../src/main/agents/process-snapshot')>()
+  return { ...actual, loadProcessSnapshot: vi.fn(actual.loadProcessSnapshot) }
+})
 
 describe('AcpSession', () => {
   let cwd: string
@@ -41,13 +52,16 @@ describe('AcpSession', () => {
   async function start(
     onPermission?: StartOptions['onPermission'],
     kind: StartOptions['kind'] = 'claude',
-    onQuestion?: StartOptions['onQuestion']
+    onQuestion?: StartOptions['onQuestion'],
+    onRecord?: StartOptions['onRecord']
   ): Promise<AcpSession> {
     const session = await AcpSession.spawn({
       kind,
       onQuestion,
+      onRecord,
       cwd,
       pathValue: process.env['PATH'] ?? '',
+      nodeRunner: process.execPath,
       baseEnv: process.env,
       onPermission:
         onPermission ?? (() => Promise.reject(new Error('Unexpected permission request')))
@@ -63,6 +77,14 @@ describe('AcpSession', () => {
       if (!isAirUpdate(update)) updates.push(update)
     })
     return updates
+  }
+
+  function forkMeta(messageId: string): AcpMeta {
+    return {
+      jetbrains: {
+        air: { fork: { version: 1, messageId, messageFingerprint: '', messageOccurrence: 1 } }
+      }
+    }
   }
 
   function agentText(updates: SessionUpdate[]): string[] {
@@ -166,17 +188,184 @@ describe('AcpSession', () => {
     })
   })
 
-  it('dispose retries a process-group termination that previously failed', async () => {
-    const session = await start()
-    vi.mocked(terminateProcessGroup).mockRejectedValueOnce(new Error('termination failed'))
-    await expect(session.dispose()).rejects.toThrow('termination failed')
-    const retry = session.dispose()
-    expect(session.dispose()).toBe(retry)
-    await expect(retry).resolves.toBeUndefined()
-    expect(session.dispose()).toBe(retry)
-    expect(terminateProcessGroup).toHaveBeenCalledTimes(2)
-    vi.mocked(terminateProcessGroup).mockClear()
-  })
+  it.runIf(process.platform === 'darwin')(
+    'dispose retries a termination that previously failed',
+    async () => {
+      const session = await start()
+      vi.mocked(endAgentProcesses).mockRejectedValueOnce(new Error('termination failed'))
+      await expect(session.dispose()).rejects.toThrow('termination failed')
+      const retry = session.dispose()
+      expect(session.dispose()).toBe(retry)
+      await expect(retry).resolves.toBeUndefined()
+      expect(session.dispose()).toBe(retry)
+      expect(endAgentProcesses).toHaveBeenCalledTimes(2)
+      vi.mocked(endAgentProcesses).mockClear()
+    }
+  )
+
+  it.runIf(process.platform === 'darwin')(
+    "ending a session ends its helper and the helper's children outside the group, and no other session's",
+    async () => {
+      const recorded: AgentProcess[] = []
+      const ended = await start(undefined, 'claude', undefined, async (record) => {
+        recorded.push(record)
+      })
+      const kept = await start()
+      async function helpers(session: AcpSession): Promise<number[]> {
+        await session.newSession()
+        const updates = collectUpdates(session)
+        await session.prompt('HELPERS')
+        return agentText(updates)[0].replace('helpers:', '').split(',').map(Number)
+      }
+      const endedPids: number[] = []
+      const keptPids: number[] = []
+      try {
+        endedPids.push(...(await helpers(ended)))
+        keptPids.push(...(await helpers(kept)))
+        expect([...endedPids, ...keptPids].every(running)).toBe(true)
+        await ended.dispose()
+        expect(endedPids.filter(running)).toEqual([])
+        expect(keptPids.every(running)).toBe(true)
+        const [, marked, scrubbed] = endedPids
+        expect(
+          recorded
+            .at(-1)
+            ?.outside?.map(({ pid }) => pid)
+            .sort()
+        ).toEqual([marked, scrubbed].sort())
+        await expect(kept.prompt('hello')).resolves.toMatchObject({ stopReason: 'end_turn' })
+        await kept.dispose()
+        expect(keptPids.filter(running)).toEqual([])
+      } finally {
+        for (const pid of [...endedPids, ...keptPids])
+          if (running(pid)) process.kill(pid, 'SIGKILL')
+      }
+    }
+  )
+
+  it.runIf(process.platform === 'darwin')(
+    'notes a detached unmarked grandchild while the session runs, and ends it after its parent is gone',
+    async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      const recorded: AgentProcess[] = []
+      const session = await start(undefined, 'claude', undefined, async (record) => {
+        recorded.push(record)
+      })
+      await session.newSession()
+      const updates = collectUpdates(session)
+      await session.prompt('HELPERS')
+      const pids = agentText(updates)[0].replace('helpers:', '').split(',').map(Number)
+      const [helper, marked, scrubbed] = pids
+      try {
+        vi.advanceTimersByTime(15_000)
+        await vi.waitFor(() =>
+          expect(
+            recorded
+              .at(-1)
+              ?.outside?.map(({ pid }) => pid)
+              .sort()
+          ).toEqual([marked, scrubbed].sort())
+        )
+        process.kill(helper, 'SIGKILL')
+        await vi.waitFor(() => expect(running(helper)).toBe(false))
+        await session.dispose()
+        expect(pids.filter(running)).toEqual([])
+      } finally {
+        for (const pid of pids) if (running(pid)) process.kill(pid, 'SIGKILL')
+      }
+    }
+  )
+
+  it.runIf(process.platform === 'darwin')(
+    'saves the outside list only when it grows, warns once while ps fails, and stops scanning when ended',
+    async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const recorded: AgentProcess[] = []
+      const session = await start(undefined, 'claude', undefined, async (record) => {
+        recorded.push(record)
+        if (record.outside?.length) throw new Error('disk full')
+      })
+      const [{ pid, token }] = recorded
+      const rows: SnapshotRow[] = [
+        { pid, parentPid: 1, group: pid, startedAt: 1_000, token },
+        { pid: 999_999, parentPid: pid, group: 999_999, startedAt: 2_000, token: null }
+      ]
+      const scan = vi.mocked(loadProcessSnapshot)
+      const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+      async function tick(): Promise<void> {
+        vi.advanceTimersByTime(15_000)
+        await settle()
+      }
+      try {
+        scan
+          .mockRejectedValueOnce(new Error('ps failed'))
+          .mockRejectedValueOnce(new Error('ps failed'))
+        await tick()
+        await tick()
+        expect(warn.mock.calls.map(([message]) => message)).toEqual([
+          'Reading the processes of an agent session failed'
+        ])
+        scan.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows)
+        await tick()
+        await tick()
+        expect(recorded.map(({ outside }) => outside)).toEqual([
+          undefined,
+          [{ pid: 999_999, startedAt: 2_000 }]
+        ])
+        expect(warn).toHaveBeenLastCalledWith(
+          'Saving the processes of an agent session failed',
+          new Error('disk full')
+        )
+        await session.dispose()
+        const calls = scan.mock.calls.length
+        await tick()
+        expect(scan).toHaveBeenCalledTimes(calls)
+      } finally {
+        warn.mockRestore()
+        scan.mockReset()
+      }
+    }
+  )
+
+  it.runIf(process.platform === 'darwin')(
+    'a scan that throws is logged, later scans still run, and the stop still ends the agent',
+    async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const recorded: AgentProcess[] = []
+      const session = await start(undefined, 'claude', undefined, (record) => {
+        if (record.outside?.length) throw new Error('save refused')
+        recorded.push(record)
+        return Promise.resolve()
+      })
+      const [{ pid, token }] = recorded
+      const rows: SnapshotRow[] = [
+        { pid, parentPid: 1, group: pid, startedAt: 1_000, token },
+        { pid: 999_999, parentPid: pid, group: 999_999, startedAt: 2_000, token: null }
+      ]
+      const scan = vi.mocked(loadProcessSnapshot)
+      async function tick(): Promise<void> {
+        vi.advanceTimersByTime(15_000)
+        await new Promise((resolve) => setImmediate(resolve))
+      }
+      try {
+        scan.mockResolvedValue(rows)
+        await tick()
+        expect(warn).toHaveBeenCalledWith(
+          'Scanning the processes of an agent session failed',
+          new Error('save refused')
+        )
+        await tick()
+        expect(scan).toHaveBeenCalledTimes(2)
+        await session.dispose()
+        expect(running(pid)).toBe(false)
+      } finally {
+        warn.mockRestore()
+        scan.mockReset()
+      }
+    }
+  )
 
   it('initialize advertises images and a prompt carries them', async () => {
     const session = await start()
@@ -286,6 +475,34 @@ describe('AcpSession', () => {
     ])
   })
 
+  it('forkSession opens a session holding the history up to the named message, with its _meta', async () => {
+    const first = await start()
+    const { sessionId } = await first.newSession()
+    const updates = collectUpdates(first)
+    await first.prompt('MESSAGE one')
+    await first.prompt('MESSAGE two')
+    const reply = updates.find((update) => update.sessionUpdate === 'agent_message_chunk')
+    const messageId = reply && 'messageId' in reply ? reply.messageId : undefined
+    const meta = forkMeta(messageId ?? '')
+
+    const second = await start()
+    expect(second.canFork).toBe(true)
+    const forked = await second.forkSession(sessionId, meta, [], 'rules')
+
+    const third = await start()
+    const replayed = collectUpdates(third)
+    await third.loadSession(forked.sessionId)
+    expect(agentText(replayed)).toEqual(['one'])
+    const sent = collectUpdates(second)
+    await second.prompt('META')
+    expect(JSON.parse(agentText(sent).join(''))).toEqual(meta)
+  })
+
+  it('reports no fork capability for an agent that cannot fork', async () => {
+    vi.stubEnv('FAKE_AGENT_NO_FORK', '1')
+    expect((await start()).canFork).toBe(false)
+  })
+
   it('gives IMAGE tool calls unique ids across turns', async () => {
     const session = await start()
     await session.newSession()
@@ -296,6 +513,25 @@ describe('AcpSession', () => {
       update.sessionUpdate === 'tool_call' ? [update.toolCallId] : []
     )
     expect(new Set(ids).size).toBe(2)
+  })
+
+  it('RETRY sends the Codex retry error, holds on the release file, then writes a chunk', async () => {
+    const session = await start()
+    await session.newSession()
+    const updates = collectUpdates(session)
+    const retry = new Promise<SessionUpdate>((resolve) =>
+      session.on('update', ({ update }) => {
+        if (update.sessionUpdate === 'session_info_update') resolve(update)
+      })
+    )
+    const pending = session.prompt('RETRY 3/5')
+    expect(await retry).toMatchObject({
+      _meta: { codex: { error: { willRetry: true, message: 'Reconnecting... 3/5' } } }
+    })
+    expect(agentText(updates)).toEqual([])
+    writeFileSync(join(cwd, 'fake-release'), '')
+    await expect(pending).resolves.toEqual({ stopReason: 'end_turn' })
+    expect(agentText(updates)).toEqual(['retried'])
   })
 
   it('cancels a held turn without sending its remaining text', async () => {
@@ -383,6 +619,7 @@ describe('AcpSession', () => {
         kind: 'claude',
         cwd,
         pathValue: process.env['PATH'] ?? '',
+        nodeRunner: process.execPath,
         baseEnv,
         onPermission: () => Promise.reject(new Error('Unexpected permission request'))
       })
@@ -413,6 +650,48 @@ describe('AcpSession', () => {
     const loaded = collectUpdates(second)
     await second.prompt('MCP')
     expect(agentText(loaded)).toEqual(['mcp:files,sentry'])
+  })
+
+  it("gives every stdio MCP server the adapter's own group marker in session/new, load and fork", async () => {
+    const servers = [
+      { name: 'files', command: 'files-mcp', args: [], env: [{ name: 'KEEP', value: '1' }] },
+      {
+        name: 'preset',
+        command: 'preset-mcp',
+        args: [],
+        env: [{ name: AGENT_GROUP_MARKER, value: 'set' }]
+      },
+      { type: 'http' as const, name: 'linear', url: 'https://mcp.linear.test/mcp', headers: [] }
+    ]
+    async function seen(session: AcpSession): Promise<{ token: string; servers: string }> {
+      const updates = collectUpdates(session)
+      await session.prompt(`ENV ${AGENT_GROUP_MARKER}`)
+      await session.prompt(`MCPENV ${AGENT_GROUP_MARKER}`)
+      const [env, mcp] = agentText(updates)
+      return { token: env.replace(`env:${AGENT_GROUP_MARKER}=`, ''), servers: mcp }
+    }
+
+    const first = await start()
+    const { sessionId } = await first.newSession(undefined, servers)
+    const replies = collectUpdates(first)
+    await first.prompt('MESSAGE one')
+    const reply = replies.find((update) => update.sessionUpdate === 'agent_message_chunk')
+    const messageId = reply && 'messageId' in reply ? reply.messageId : undefined
+    if (!messageId) throw new Error('The agent reply has no message id')
+    const created = await seen(first)
+    expect(created.token).not.toBe('unset')
+    expect(created.servers).toBe(`mcpenv:files=${created.token},preset=set,linear=unset`)
+
+    const second = await start()
+    await second.loadSession(sessionId, undefined, servers)
+    const loaded = await seen(second)
+    expect(loaded.servers).toBe(`mcpenv:files=${loaded.token},preset=set,linear=unset`)
+    expect(loaded.token).not.toBe(created.token)
+
+    const third = await start()
+    await third.forkSession(sessionId, forkMeta(messageId), servers, 'rules')
+    const forked = await seen(third)
+    expect(forked.servers).toBe(`mcpenv:files=${forked.token},preset=set,linear=unset`)
   })
 
   it.each(['claude', 'codex'] as const)(
@@ -455,7 +734,8 @@ describe('AcpSession', () => {
             'asyncTasks',
             'nativeSubagentSessions',
             'loadReplayEnd',
-            'recommendedValue'
+            'recommendedValue',
+            'sessionFailure'
           ]
         }
       }
@@ -463,6 +743,68 @@ describe('AcpSession', () => {
     expect(session.initializeResponse?._meta).toMatchObject({
       steering: { supported: true },
       jetbrains: { air: { goal: { version: 1 } } }
+    })
+  })
+
+  it('declares typed failures only to Claude, so Codex keeps sending its error text', async () => {
+    vi.stubEnv('CODEX_HOME', cwd)
+    const codex = await start(undefined, 'codex')
+    await codex.newSession()
+    const updates = collectUpdates(codex)
+    await codex.prompt('CAPABILITIES')
+    expect(JSON.parse(agentText(updates).join(''))._meta.jetbrains.air.capabilities).not.toContain(
+      'sessionFailure'
+    )
+  })
+
+  describe('a Claude turn that ends with a typed failure', () => {
+    const LIMIT = "You've hit your limit · resets 3pm"
+    const command = (failure: Record<string, unknown>): string =>
+      `SESSION_FAILURE ${JSON.stringify({ id: 'turn:error', revision: 1, severity: 'error', ...failure })}`
+
+    it('rejects as Claude did before and shows the usage limit text as a reply', async () => {
+      const session = await start()
+      await session.newSession()
+      const updates = collectUpdates(session)
+      const failed = session.prompt(command({ category: 'limit', actions: [], title: LIMIT }))
+      await expect(failed).rejects.toMatchObject({
+        code: -32603,
+        message: `Internal error: ${LIMIT}`,
+        data: { errorKind: 'rate_limit' }
+      })
+      expect(agentText(updates)).toEqual([LIMIT])
+    })
+
+    it('a lost connection rejects as a connection cut with no reply', async () => {
+      const session = await start()
+      await session.newSession()
+      const updates = collectUpdates(session)
+      const title = 'The connection to Claude was lost.'
+      await expect(
+        session.prompt(command({ category: 'connection', actions: ['new_session'], title }))
+      ).rejects.toMatchObject({ data: { errorKind: 'transport_lost' } })
+      expect(agentText(updates)).toEqual([])
+    })
+
+    it('a session-scoped failure passes through live and replays as the reply it was', async () => {
+      const session = await start()
+      const { sessionId } = await session.newSession()
+      const updates = collectUpdates(session)
+      await expect(
+        session.prompt(command({ category: 'limit', actions: [], title: LIMIT, scope: 'session' }))
+      ).resolves.toMatchObject({ stopReason: 'end_turn' })
+      expect(agentText(updates)).toEqual([])
+      expect(updates.map(({ sessionUpdate }) => sessionUpdate)).toContain('session_info_update')
+
+      const loaded = await start()
+      const replayed = collectUpdates(loaded)
+      await loaded.loadSession(sessionId)
+      expect(agentText(replayed)).toContain(LIMIT)
+      const after = collectUpdates(loaded)
+      await loaded.prompt(
+        command({ category: 'limit', actions: [], title: LIMIT, scope: 'session' })
+      )
+      expect(agentText(after)).toEqual([])
     })
   })
 
