@@ -106,7 +106,7 @@ import {
 import { messageOf } from '../../shared/errors'
 import { LocalizedError } from '../../shared/localized-error'
 import { isolationRefuses, type IsolationTarget } from '../../shared/isolation'
-import { modelessAnswer, pickOptionId } from '../../shared/permissions'
+import { modelessAnswer, pathsOf, pickOptionId } from '../../shared/permissions'
 import { isInsideWorktree } from '../worktree-fs'
 import {
   canFork,
@@ -135,6 +135,8 @@ import { accountKey } from '../accounts/account-guard'
 import { KeyedQueue } from '../keyed-queue'
 import { signInText } from '../accounts/sign-in'
 import { byId } from '../../shared/by-id'
+import { forgetComparedTask, held, linkMember } from '../../shared/comparison'
+import { noteLeftAccount, overAccountLimit } from '../../shared/comparison-limit'
 import { hasCode, unlessCode } from '../errno'
 import { adoptableSources } from '../task-sources'
 import { MAX_TIMER_MS, withDeadline } from '../deadline'
@@ -228,6 +230,7 @@ import { readFileTail } from './task-output'
 import { memoryVerdict, MEMORY_RECHECK_MS, type GateVerdict } from './start-gate'
 import { goalPrompt, goalSnapshotOf } from './goal'
 import { retryNoticeOf } from './retry-notice'
+import { leadToRefused } from './refused-files'
 import {
   type PromptImageStash,
   promptBlocks,
@@ -251,6 +254,8 @@ export interface CreateTaskInput extends NewTaskInput {
   orchestratorHome?: boolean
   // A ref the worktree starts from instead; the task still goes into the folder's branch.
   startAt?: string
+  // The comparison the task is one agent's part of, from its first save on.
+  comparisonId?: string
 }
 
 export const SMART_COMPACT_MIN_CHARS = 200
@@ -959,6 +964,12 @@ export class SessionManager {
         if (input.orchestratorHome) task.orchestratorHome = true
         draft.tasks.push(task)
         draft.sessions.push(session)
+        if (input.comparisonId)
+          linkMember(draft, input.comparisonId, input.agent, {
+            taskId: task.id,
+            sessionId: session.id,
+            branch: task.branch
+          })
       })
       return { task, session, notice }
     } catch (error) {
@@ -1071,6 +1082,7 @@ export class SessionManager {
     await removeHandovers(this.deps.handoffsDir, ids)
     this.forgetSessions(ids)
     this.deps.store.update((draft) => {
+      forgetComparedTask(draft, taskId)
       draft.tasks = draft.tasks.filter((task) => task.id !== taskId)
       draft.settings.expandedPreviousSessions = draft.settings.expandedPreviousSessions.filter(
         (id) => id !== taskId
@@ -1153,8 +1165,12 @@ export class SessionManager {
   }
 
   async expirePreviousSessions(now = Date.now()): Promise<void> {
+    const state = this.deps.store.get()
     await this.deletePreviousSessions(
-      (session) => session.deleteAfter !== null && Date.parse(session.deleteAfter) <= now
+      (session) =>
+        session.deleteAfter !== null &&
+        Date.parse(session.deleteAfter) <= now &&
+        !held(state, session.taskId)
     )
   }
 
@@ -1822,6 +1838,12 @@ export class SessionManager {
               projectOfSession(this.deps.store.get(), old)?.spaceId !== options.spaceId)
           )
             return 'stale' as const
+          // Asked for by nobody, and another agent of the comparison may have moved first.
+          if (
+            options.from !== undefined &&
+            overAccountLimit(this.deps.store.get(), old.taskId, toAccountId)
+          )
+            throw new Error(t('switching.notSwitched.compareLimit'))
           const target = switchTarget(this.deps.store.get(), old, toAccountId)
           if (RESUME_MODE[old.agent] === 'handoff') return 'handoff' as const
           const stopped = old.limitHit?.stoppedWork ?? [
@@ -1842,6 +1864,7 @@ export class SessionManager {
             prompt === null ? null : pendingPrompt(sessionId, prompt, 'continue', 'switch')
           this.deps.store.update((draft) => {
             const session = sessionIn(draft, sessionId)
+            noteLeftAccount(draft, session.taskId, old.accountId)
             session.accountId = toAccountId
             session.continuationBlocked = waitStopped(session.operatorWait)
             session.recoveryExhausted = false
@@ -5842,7 +5865,13 @@ export class SessionManager {
     const script = molyScriptTool(request.toolCall)
     const title =
       (script ? scriptDescription(request.toolCall.rawInput) : null) ?? request.toolCall.title ?? ''
-    if (isolationRefuses({ title, toolCall: request.toolCall }, refused)) {
+    const { acp, permissionEpoch } = runtime
+    const asked = { title, toolCall: request.toolCall }
+    const files = refused.length > 0 ? pathsOf(asked) : []
+    if (
+      isolationRefuses(asked, refused, platform) ||
+      (files.length > 0 && (await leadToRefused(files, refused)))
+    ) {
       runtime.transcript.notice(t('chat.isolationRefused', { title }))
       // Without a reject option, cancelling is the only answer that keeps the call from running.
       const reject = pickOptionId(options, 'reject')
@@ -5856,7 +5885,6 @@ export class SessionManager {
       if (allow) return { outcome: { outcome: 'selected', optionId: allow } }
     }
     if (modeless) {
-      const { acp, permissionEpoch } = runtime
       const running = this.runningPolicy(sessionId)
       const policy = running === 'full' && session.policy !== 'full' ? 'ask' : running
       const inside =

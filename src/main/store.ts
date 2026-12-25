@@ -1,3 +1,4 @@
+import { DEFAULT_SIDEBAR_WIDTH, validSidebarWidth } from '../shared/sidebar-width'
 import { dropRetiredIntegration, dropRetiredRoles } from './retired-integration'
 import { sessionDeletionDate } from '../shared/sessions'
 import { migrateAccountNames } from './accounts/names'
@@ -25,6 +26,13 @@ import { rememberOpenedSession, validSelection } from '../shared/selection'
 import { isPositiveInteger } from '../shared/numbers'
 import { isMacLimit } from '../shared/task-limit'
 import { STAR_SCENES } from '../shared/star-scenes'
+import { dropBrokenComparisons } from '../shared/comparison'
+import {
+  ACCOUNT_LIMITS,
+  DEFAULT_COMPARE_SETTINGS,
+  validDefaultAgents
+} from '../shared/comparison-limit'
+import { validComparisons } from './compare/saved'
 import {
   AGENT_KINDS,
   SKILL_AGENT_ACCESS,
@@ -109,6 +117,7 @@ export function defaultState(): AppState {
     ],
     projects: [],
     tasks: [],
+    comparisons: [],
     sessions: [],
     pendingPrompts: [],
     linearAccounts: [],
@@ -127,6 +136,7 @@ export function defaultState(): AppState {
       boardSelected: true,
       openedSessions: [],
       previewWidth: null,
+      sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
       switching: { thresholdPct: 2, autoSwitchSameVendor: true, autoContinueAtReset: true },
       idleReaperMinutes: 15,
       tasksOnThisMac: 'auto',
@@ -150,6 +160,7 @@ export function defaultState(): AppState {
       language: 'system',
       mergePolicy: 'pr',
       newSessionSkillFlowId: null,
+      compare: { ...DEFAULT_COMPARE_SETTINGS },
       keepAgentsUpdated: true
     },
     cliVerified: { claude: null, codex: null },
@@ -214,10 +225,17 @@ export function normalizeState(raw: unknown): AppState {
     project.overrides ??= {}
     project.secrets ??= []
   }
+  state.comparisons ??= []
+  dropBrokenComparisons(state)
   migrateSpaceMergePolicy(state)
   state.settings.mergePolicy ??= 'pr'
   migrateSpaceSkillFlow(state)
   state.settings.newSessionSkillFlowId ??= null
+  // Comparisons ran the preset of every new session before they had one of their own.
+  state.settings.compare ??= {
+    ...DEFAULT_COMPARE_SETTINGS,
+    skillFlowId: state.settings.newSessionSkillFlowId
+  }
   state.settings.lidClosed ??= 'sleep'
   for (const task of state.tasks) {
     task.adopted ??= false
@@ -310,6 +328,7 @@ export function normalizeState(raw: unknown): AppState {
   state.settings.shortcuts = normalizeShortcuts(state.settings.shortcuts, platform)
   Reflect.deleteProperty(state.settings, 'desktopMoly')
   state.settings.previewWidth ??= null
+  state.settings.sidebarWidth ??= DEFAULT_SIDEBAR_WIDTH
   state.settings.switching ??= defaultState().settings.switching
   Reflect.deleteProperty(state.settings, 'memoryGuardGb')
   Reflect.deleteProperty(state.settings, 'boardSpaceFilter')
@@ -914,6 +933,18 @@ function validSwitching(value: unknown): boolean {
   )
 }
 
+function validCompareSettings(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value['agents']) &&
+    validDefaultAgents(value['agents']) &&
+    value['agents'].every((agent) => oneOf(agent, AGENT_KINDS)) &&
+    typeof value['needsPreset'] === 'boolean' &&
+    nullableString(value['skillFlowId']) &&
+    ACCOUNT_LIMITS.some((limit) => limit === value['maxAccounts'])
+  )
+}
+
 function validSpaceFields(space: Record<string, unknown>): boolean {
   return (
     optional(space['color'], validSpaceColor) &&
@@ -1151,6 +1182,7 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     validMcpSettings(value) &&
     optional(value['offeredClipboardImages'], stringList) &&
     optional(value['outsideApps'], validOutsideApps) &&
+    optional(value['comparisons'], validComparisons) &&
     optional(value['schedules'], validSchedules) &&
     optional(
       value['agentProcesses'],
@@ -1278,6 +1310,7 @@ export function validStateShape(value: unknown): value is Record<string, unknown
       settings['previewWidth'],
       (value) => value === null || (nonNegativeNumber(value) && value >= MIN_PREVIEW_WIDTH)
     ) &&
+    optional(settings['sidebarWidth'], validSidebarWidth) &&
     optional(settings['startWindowForNewAccounts'], (value) => typeof value === 'boolean') &&
     optional(settings['windowStartMigrated'], (value) => typeof value === 'boolean') &&
     optional(settings['chatTextSize'], validChatTextSize) &&
@@ -1297,6 +1330,7 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     optional(settings['language'], (value) => oneOf(value, APP_LANGUAGE_SETTINGS)) &&
     optional(settings['mergePolicy'], validMergePolicy) &&
     optional(settings['newSessionSkillFlowId'], nullableString) &&
+    optional(settings['compare'], validCompareSettings) &&
     optional(settings['keepAgentsUpdated'], (value) => typeof value === 'boolean') &&
     optional(cliUpdates, validCliUpdates) &&
     optional(settings['lidClosed'], (value) => oneOf(value, LID_CLOSED_CHOICES)) &&

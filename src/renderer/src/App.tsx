@@ -22,6 +22,7 @@ import { SkillFlowPanel } from './components/SkillFlowPanel'
 import { ChatView } from './components/ChatView'
 import { ErrorBanner } from './components/ErrorBanner'
 import { NewTaskDialog } from './components/NewTaskDialog'
+import { ComparePage } from './components/ComparePage'
 import { OrchestratorPage } from './components/OrchestratorPage'
 import { StarQuestion } from './components/StarQuestion'
 import { TaskStrip } from './components/TaskStrip'
@@ -32,7 +33,8 @@ import { SkillsScreen } from './components/skills/SkillsScreen'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { UpdateCard } from './components/UpdateCard'
-import { sidebarColumn } from './rail-width'
+import { SidebarResizer } from './components/SidebarResizer'
+import { SIDEBAR_SLIDE, railWidth, sidebarWidth } from './rail-width'
 import { hasSkillFlow } from './skill-flow-item'
 import { dialogOpen, isTextEntry } from './dom'
 import {
@@ -63,6 +65,7 @@ function AppView(): React.JSX.Element {
   const state = useMoly((store) => store.state)
   const selectedSessionId = useMoly((store) => store.selectedSessionId)
   const emptySpaceId = useMoly((store) => store.emptySpaceId)
+  const comparisonId = useMoly((store) => store.comparisonId)
   const settingsView = useMoly((store) => store.settingsView)
   const settingsSpaceId = useMoly((store) => store.settingsSpaceId)
   const settingsProjectId = useMoly((store) => store.settingsProjectId)
@@ -159,7 +162,9 @@ function AppView(): React.JSX.Element {
   const orchestratorProject = task?.orchestratorHome
     ? state.projects.find(({ id }) => id === task.projectId)
     : undefined
+  const comparison = state.comparisons.find(({ id }) => id === comparisonId)
   const color = backdropColor(state, {
+    emptySpaceId,
     selectedSessionId,
     settingsView,
     settingsSpaceId,
@@ -170,8 +175,10 @@ function AppView(): React.JSX.Element {
       style={
         {
           '--space-color': color === null ? 'var(--frame-neutral)' : `var(--space-${color})`,
-          transition: spaceSwitchTransition('--space-color'),
-          gridTemplateColumns: `${sidebarColumn(rail, fullScreen, currentPlatform())}px minmax(0,1fr)`
+          '--rail-width': `${railWidth(fullScreen, currentPlatform())}px`,
+          '--sidebar-width': sidebarWidth(state.settings.sidebarWidth),
+          transition: `${spaceSwitchTransition('--space-color')}, grid-template-columns ${SIDEBAR_SLIDE}`,
+          gridTemplateColumns: `var(${rail ? '--rail-width' : '--sidebar-width'}) minmax(0,1fr)`
         } as CSSProperties
       }
       className="window-frame grid h-full grid-rows-[52px_minmax(0,1fr)]"
@@ -233,6 +240,8 @@ function AppView(): React.JSX.Element {
                   )
                 )}
               </div>
+            ) : comparison ? (
+              <ComparePage key={comparison.id} state={state} comparison={comparison} />
             ) : emptySpaceId ? (
               <div className="flex flex-1 flex-col items-center gap-3 pt-12">
                 <b className="text-[15px] font-semibold">{t('space.noLiveSessions')}</b>
@@ -252,6 +261,7 @@ function AppView(): React.JSX.Element {
           </main>
         </>
       )}
+      {!rail && <SidebarResizer width={state.settings.sidebarWidth} />}
       <UpdateCard state={state} />
       <StarQuestion accounts={state.githubAccounts} />
       {newProject && <NewProjectDialog state={state} {...newProject} />}

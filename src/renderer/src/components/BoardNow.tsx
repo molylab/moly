@@ -1,5 +1,5 @@
 import { pauseOffscreen } from '../offscreen-motion'
-import { GitPullRequest, Plus } from 'lucide-react'
+import { FolderPlus, GitPullRequest, Plus } from 'lucide-react'
 import { shortcutLabel } from '../../../shared/shortcuts'
 import { currentPlatform } from '../platform'
 import type { AppState } from '../../../shared/types'
@@ -14,6 +14,7 @@ import { openNewProject, select, useMoly } from '../store'
 import { t } from '../strings/t'
 import { AgentLogo } from './AgentLogo'
 import { LedRunning } from './BoardOrchestrators'
+import { ComparisonRunning } from './BoardComparisons'
 import { BoardPage, BoardSection } from './BoardPage'
 import { PausedStatus } from './PausedStatus'
 import { PickBox } from './PickBox'
@@ -38,23 +39,39 @@ export function BoardNow({
     <BoardPage>
       <BoardSection
         title={t('board.needsYou')}
-        count={content.needsYou.length + content.led.needs.length + pulls.rows.length}
+        count={
+          content.needsYou.length +
+          content.led.needs.length +
+          content.compared.length +
+          pulls.rows.length
+        }
       >
         <NeedsYouList
           state={state}
           rows={content.needsYou}
           led={content.led.needs}
+          compared={content.compared}
           pulls={pulls.rows}
           filtered={space !== undefined}
         />
       </BoardSection>
       <BoardSection title={t('board.runningTitle')} count={content.runningCount}>
-        {content.running.length === 0 && content.led.groups.length === 0 ? (
+        {content.running.length === 0 &&
+        content.led.groups.length === 0 &&
+        content.comparing.length === 0 ? (
           <NothingRunning state={state} space={space?.name ?? null} />
         ) : (
           <>
             {content.led.groups.map((group) => (
               <LedRunning key={group.projectId} group={group} filtered={space !== undefined} />
+            ))}
+            {content.comparing.map((comparison) => (
+              <ComparisonRunning
+                key={comparison.id}
+                state={state}
+                comparison={comparison}
+                filtered={space !== undefined}
+              />
             ))}
             {content.running.map((group) => (
               <Running
@@ -74,10 +91,12 @@ export function BoardNow({
 function FirstRun(): React.JSX.Element {
   return (
     <div className="mx-auto mt-[72px] grid max-w-[380px] justify-items-center gap-2 text-center">
-      <StatusGlyph state="idle" />
+      <span className="empty-icon" aria-hidden="true">
+        <FolderPlus />
+      </span>
       <h2 className="text-[15px] font-semibold">{t('board.firstRunTitle')}</h2>
       <p className="text-xs text-muted">{t('board.firstRunBody')}</p>
-      <button type="button" className="btn btn-primary mt-1.5" onClick={openNewProject}>
+      <button type="button" className="btn btn-primary btn-lg mt-2" onClick={openNewProject}>
         <Plus />
         {t('board.addProjectFolder')}
       </button>
