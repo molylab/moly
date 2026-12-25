@@ -44,7 +44,7 @@ function setup(): {
     store: { get: () => state },
     manager,
     accounts: { needsSignIn: (id: string) => needsSignIn.has(id) },
-    limits: { all: startLimits },
+    limits: { all: startLimits, exhaustedUntil: () => null },
     window: { isDestroyed: () => false, webContents: { id: 1, mainFrame: frame } }
   } as unknown as IpcDeps)
   const call = async (method: string, ...input: unknown[]): Promise<unknown> => {

@@ -77,6 +77,26 @@ export function accountName(state: AppState, accountId: string | null): string {
   return state.aiAccounts.find(({ id }) => id === accountId)?.label ?? t('accounts.defaultLogin')
 }
 
+export function accountResetingSoonest(
+  ids: string[],
+  limits: LimitSnapshot[],
+  now: number,
+  thresholdPct: number
+): string | undefined {
+  const resets = ids
+    .filter((id) => accountScore(limits, id, now) > thresholdPct)
+    .map((id) => ({
+      id,
+      at: weeklyResetAt(
+        limits.find((one) => one.accountId === id),
+        now
+      )
+    }))
+    .filter((one): one is { id: string; at: number } => one.at !== null)
+    .sort((a, b) => a.at - b.at)
+  return resets[0]?.id
+}
+
 export type AccountOption = Pick<AiAccount, 'id' | 'vendor' | 'label'>
 
 export function startAccounts(
