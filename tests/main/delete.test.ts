@@ -51,7 +51,8 @@ const deps = (): Parameters<typeof deleteTarget>[0] => ({
   sessions,
   gitEnv: async () => env,
   platform,
-  secrets: new ProjectSecrets({ store, refreshIdentities: () => {} })
+  secrets: new ProjectSecrets({ store, refreshIdentities: () => {} }),
+  tests: { keepOutOf: (_taskIds, work) => work() }
 })
 async function remove(target: DeletionTarget): Promise<void> {
   const { revision } = await deletionPreview(deps(), target)
@@ -158,6 +159,23 @@ it('requires a new confirmation for a file saved after the preview, then release
   expect(updated.losses).toEqual([{ taskId: 'a', uncommitted: 1, commits: 0 }])
   expect(await deleteTarget(deps(), target, updated.revision)).toBe('deleted')
   expect(existsSync(worktree)).toBe(false)
+})
+
+it('rechecks files after comparison tests stop and before removing sessions', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const checking = deps()
+  const { revision } = await deletionPreview(checking, target)
+  const file = join(worktree, 'result.txt')
+  checking.tests.keepOutOf = async (taskIds, work) => {
+    expect(taskIds).toEqual(['a'])
+    await writeFile(file, 'last result')
+    await work()
+  }
+  expect(await deleteTarget(checking, target, revision)).toBe('changed')
+  expect(await readFile(file, 'utf8')).toBe('last result')
+  expect(logs.remove).not.toHaveBeenCalled()
+  await remove(target)
 })
 
 it('detects edits, replacements and amended commits even when the counts stay the same', async () => {

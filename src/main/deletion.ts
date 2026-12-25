@@ -11,11 +11,13 @@ import type {
   Task,
   TaskLoss
 } from '../shared/types'
+import { dropBrokenComparisons } from '../shared/comparison'
 import { deletionProjects, deletionRefusal, deletionScope, deletionTasks } from '../shared/deletion'
 import { porcelainPaths } from '../shared/git-paths'
 import { messageOf } from '../shared/errors'
 import { t } from '../renderer/src/strings/t'
 import type { SessionManager, TaskLock } from './agents/session-manager'
+import type { CompareTests } from './compare/tests'
 import { byId } from '../shared/by-id'
 import { linksIntoSet } from './config/own-set'
 import type { Platform } from '../shared/platform'
@@ -33,8 +35,8 @@ import { removeWorktreeFolder } from './orchestrator/project-setup'
 import { unlinkShared } from './shared-link'
 
 interface DeletionDeps {
-  store: StateStore
-  sessions: SessionManager
+  store: Pick<StateStore, 'get' | 'update'>
+  sessions: Pick<SessionManager, 'lockTask'>
   gitEnv: (projectId: string) => Promise<NodeJS.ProcessEnv>
   platform: Platform
 }
@@ -331,6 +333,7 @@ function dropProjects(d: DeletionDeps, projects: Project[]): void {
   d.store.update((draft) => {
     assertNotGrown(draft, projects)
     draft.projects = draft.projects.filter(({ id }) => !ids.has(id))
+    dropBrokenComparisons(draft)
   })
 }
 
@@ -430,7 +433,10 @@ function assertTarget(state: AppState, target: DeletionTarget): void {
 let deleting = false
 
 export async function deleteTarget(
-  d: DeletionDeps & { secrets: Pick<ProjectSecrets, 'forgetProjects'> },
+  d: DeletionDeps & {
+    secrets: Pick<ProjectSecrets, 'forgetProjects'>
+    tests: Pick<CompareTests, 'keepOutOf'>
+  },
   target: DeletionTarget,
   revision: string
 ): Promise<'deleted' | 'changed'> {
@@ -440,20 +446,30 @@ export async function deleteTarget(
   deleting = true
   let locks: Array<[Task, TaskLock]> = []
   try {
-    locks = lockAll(d, deletionTasks(state, target))
-    // Check the entire set before removing even one session. Tasks can join while Git is running.
-    const checked = await deletionPreview(d, target)
-    const current = d.store.get()
-    assertTarget(current, target)
-    if (
-      checked.revision !== revision ||
-      deletionScope(current, target) !== deletionScope(state, target)
+    const tasks = deletionTasks(state, target)
+    locks = lockAll(d, tasks)
+    let changed = false
+    await d.tests.keepOutOf(
+      tasks.map(({ id }) => id),
+      async () => {
+        // Comparison tests may write files while stopping. Recheck before removing any session.
+        const checked = await deletionPreview(d, target)
+        const current = d.store.get()
+        assertTarget(current, target)
+        if (
+          checked.revision !== revision ||
+          deletionScope(current, target) !== deletionScope(state, target)
+        ) {
+          changed = true
+          return
+        }
+        // Two matching Git failures do not establish that the worktree is unchanged.
+        const failed = checked.losses.find((loss) => 'error' in loss)
+        if (failed) throw new Error(t('delete.previewFailed', { message: failed.error }))
+        for (const [task, lock] of locks) await deleteLocked(d, task, lock)
+      }
     )
-      return 'changed'
-    // Two matching Git failures do not establish that the worktree is unchanged.
-    const failed = checked.losses.find((loss) => 'error' in loss)
-    if (failed) throw new Error(t('delete.previewFailed', { message: failed.error }))
-    for (const [task, lock] of locks) await deleteLocked(d, task, lock)
+    if (changed) return 'changed'
     if (target.kind === 'task') return 'deleted'
     const projects = deletionProjects(state, target)
     // Checked before any value is deleted, so a project that already gained a task keeps its secrets.
