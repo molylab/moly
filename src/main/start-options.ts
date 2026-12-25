@@ -1,5 +1,5 @@
 import { isAccountFrozen } from '../shared/account-freeze'
-import { accountResetingSoonest, bestAccount, startAccounts } from '../shared/start-accounts'
+import { chooseAccount, startAccounts } from '../shared/start-accounts'
 import { byId } from '../shared/by-id'
 import { newSessionFlowId } from '../shared/skill-flows'
 import {
@@ -36,9 +36,7 @@ export function startOptions(
     )
     .map((a) => a.id)
   const id =
-    accountId ??
-    accountResetingSoonest(free, limits.all(), now, state.settings.switching.thresholdPct) ??
-    bestAccount(free, limits.all(), now)
+    accountId ?? chooseAccount(free, limits.all(), now, state.settings.switching.thresholdPct)
   return {
     accountId: id === defaultLimitId(agent) ? null : id,
     skillFlowId: newSessionFlowId(state.settings, skillFlowId),

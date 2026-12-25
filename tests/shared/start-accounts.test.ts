@@ -3,7 +3,7 @@ import { defaultState } from '../../src/main/store'
 import {
   startAccounts,
   bestAccount,
-  accountResetingSoonest,
+  chooseAccount,
   remainingPct,
   liveUsedPct,
   weeklyResetAt
@@ -116,19 +116,17 @@ it('prefers the weekly allowance that resets first while every window stays abov
   })
   const now = Date.parse('2026-01-01T00:00:00Z')
   const limits = [withReset('a', 10, 60, now + 2000), withReset('b', 10, 10, now + 1000)]
-  expect(accountResetingSoonest(['a', 'b'], limits, now, 10)).toBe('b')
-  expect(accountResetingSoonest(['a'], limits, now, 10)).toBe('a')
+  expect(chooseAccount(['a', 'b'], limits, now, 10)).toBe('b')
+  expect(chooseAccount(['a'], limits, now, 10)).toBe('a')
 })
 
-it('leaves the choice to bestAccount when a window is at the threshold or no reset is known', () => {
+it('falls back to the account with the most left when a window is at the threshold or no reset is known', () => {
   const at = (ms: number): string => new Date(ms).toISOString()
   const now = Date.parse('2026-01-01T00:00:00Z')
   const tight = [
     snapshot('a', 5, 60),
     { ...snapshot('b', 90, 10), weekly: { usedPct: 10, resetsAt: at(now + 1000) } }
   ]
-  expect(accountResetingSoonest(['a', 'b'], tight, now, 10)).toBeUndefined()
-  expect(
-    accountResetingSoonest(['a', 'b'], [snapshot('a', 1, 1), snapshot('b', 2, 2)], now, 10)
-  ).toBeUndefined()
+  expect(chooseAccount(['a', 'b'], tight, now, 10)).toBe('a')
+  expect(chooseAccount(['a', 'b'], [snapshot('a', 1, 1), snapshot('b', 2, 2)], now, 10)).toBe('a')
 })
