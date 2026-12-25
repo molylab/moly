@@ -1584,11 +1584,14 @@ export interface DeletionTarget {
   id: string
 }
 
-// What deleting a task loses: changed files in its worktree and commits only its branch holds.
+// A detached HEAD may hold commits that are not on the task branch.
 export type TaskLoss =
-  { taskId: string; uncommitted: number; commits: number } | { taskId: string; error: string }
+  | { taskId: string; uncommitted: number; commits: number; detached?: boolean }
+  | { taskId: string; error: string }
 
 export interface DeletionPreview {
+  // Identifies the work reviewed by the user, even when two previews show the same counts.
+  revision: string
   losses: TaskLoss[]
   // Ids of projects whose repository folder is gone: their tasks have no branch to lose and no loss.
   missingRepos: string[]
@@ -1911,7 +1914,7 @@ export interface MolyApi {
   saveLocalMergePatch(taskId: string): Promise<void>
   openProjectFolder(projectId: string): Promise<void>
   deletionPreview(target: DeletionTarget): Promise<DeletionPreview>
-  deleteTarget(target: DeletionTarget): Promise<void>
+  deleteTarget(target: DeletionTarget, revision: string): Promise<'deleted' | 'changed'>
   listTickets(
     projectId: string,
     o?: { allGithub?: boolean; githubOnly?: boolean }

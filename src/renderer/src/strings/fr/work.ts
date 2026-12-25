@@ -87,6 +87,8 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
     noTasks: 'Aucun worktree.',
     noProjects: 'Aucun projet.',
     checking: 'Recherche de travail non enregistré…',
+    changed:
+      'Les éléments à supprimer ont changé. Rien n’a été supprimé. Vérifiez les détails et confirmez à nouveau.',
     uncommitted: 'Modifications sans commit dans son dossier ({count})',
     commits:
       'Commits sur {branch} absents de tout dépôt distant et de toute autre branche ({count})',

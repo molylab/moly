@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { deletionProjects, deletionRefusal, deletionTasks } from '../../../shared/deletion'
+import {
+  deletionProjects,
+  deletionRefusal,
+  deletionScope,
+  deletionTasks
+} from '../../../shared/deletion'
 import type {
   AppState,
   DeletionPreview,
@@ -61,7 +66,10 @@ function lossLines(task: Task, losses: TaskLoss[] | null): Array<[string, React.
   if (loss.commits > 0)
     lines.push([
       'commits',
-      withMono(t('delete.commits', { branch: '\0', count: loss.commits }), task.branch)
+      withMono(
+        t('delete.commits', { branch: '\0', count: loss.commits }),
+        loss.detached ? `${task.branch} / HEAD` : task.branch
+      )
     ])
   return lines.length > 0 ? lines : [['none', t('delete.nothingLost')]]
 }
@@ -191,10 +199,24 @@ export function DeleteDialog({
   const mounted = useRef(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [preview, setPreview] = useState<DeletionPreview | null>(null)
-  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [review, setReview] = useState<{
+    scope: string
+    preview?: DeletionPreview
+    failure?: string
+  } | null>(null)
   const state = useMoly((store) => store.state)
   const [name] = useState(() => (state ? targetName(state, target) : ''))
+  const working = state
+    ? deletionTasks(state, target).filter((task) =>
+        state.sessions.some(({ taskId, status }) => taskId === task.id && status === 'running')
+      )
+    : []
+  const { kind, id } = target
+  const scope = state && !working.length ? deletionScope(state, target) : null
+  // Invalidate the old result before the button can be enabled again, even for the same target.
+  if (review && review.scope !== scope && !busy) setReview(null)
+  const preview = review?.preview ?? null
+  const previewError = review?.failure ?? null
   useEffect(() => {
     mounted.current = true
     ref.current?.showModal()
@@ -204,37 +226,42 @@ export function DeleteDialog({
     }
   }, [])
   useEffect(() => {
+    if (scope === null || busy || review) return
     let current = true
-    window.moly.deletionPreview(target).then(
+    window.moly.deletionPreview({ kind, id }).then(
       (next) => {
-        if (current) setPreview(next)
+        if (current) setReview({ scope, preview: next })
       },
       (failure: unknown) => {
-        if (current) setPreviewError(t('delete.previewFailed', { message: failureText(failure) }))
+        if (current)
+          setReview({
+            scope,
+            failure: t('delete.previewFailed', { message: failureText(failure) })
+          })
       }
     )
     return () => {
       current = false
     }
-  }, [target])
+  }, [kind, id, scope, busy, review])
   if (!state) return null
-  const tasks = deletionTasks(state, target)
-  const working = tasks.filter((task) =>
-    state.sessions.some(({ taskId, status }) => taskId === task.id && status === 'running')
-  )
   const refusals = [
     deletionRefusal(state, target),
     ...working.map((task) => t('delete.busy', { task: task.title }))
   ].filter((line): line is string => line !== null)
   const title = t(TITLES[target.kind])
   const remove = async (): Promise<void> => {
-    if (pending.current) return
+    if (pending.current || !preview || refusals.length > 0) return
     pending.current = true
     setBusy(true)
     setError(null)
     try {
-      await deleteTarget(target)
-      onClose()
+      const result = await deleteTarget(target, preview.revision)
+      if (result === 'deleted') onClose()
+      else {
+        setReview(null)
+        setError(t('delete.changed'))
+      }
     } catch (failure) {
       // A dialog left while its deletion ran would take the failure with it.
       if (mounted.current) setError(failureText(failure))
@@ -265,7 +292,7 @@ export function DeleteDialog({
           <h2 className="text-[15px] font-semibold">{title}</h2>
           <p className="mt-0.5 text-xs text-muted">{name}</p>
         </header>
-        {preview === null && previewError === null && (
+        {scope !== null && preview === null && previewError === null && (
           <p className="text-muted">{t('delete.checking')}</p>
         )}
         {previewError === null && <DeletionBody state={state} target={target} preview={preview} />}
@@ -276,12 +303,12 @@ export function DeleteDialog({
         ))}
         {previewError === null && <p>{t('delete.undo')}</p>}
       </div>
-      {(error ?? previewError) && (
+      {(previewError ?? error) && (
         <p
           role="alert"
           className="border-t border-line px-4 py-3 text-st-error [overflow-wrap:anywhere]"
         >
-          {error ?? previewError}
+          {previewError ?? error}
         </p>
       )}
       <footer className="flex justify-end gap-2 px-4 pt-1 pb-4">

@@ -53,7 +53,10 @@ const deps = (): Parameters<typeof deleteTarget>[0] => ({
   platform,
   secrets: new ProjectSecrets({ store, refreshIdentities: () => {} })
 })
-const remove = (target: DeletionTarget): Promise<void> => deleteTarget(deps(), target)
+async function remove(target: DeletionTarget): Promise<void> {
+  const { revision } = await deletionPreview(deps(), target)
+  expect(await deleteTarget(deps(), target, revision)).toBe('deleted')
+}
 const branchRef = async (branch: string): Promise<string> =>
   runGit(env, repo, 'for-each-ref', '--format=%(objectname)', `refs/heads/${branch}`)
 const task = (id: string): Task | undefined => store.get().tasks.find((item) => item.id === id)
@@ -139,6 +142,225 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+it('requires a new confirmation for a file saved after the preview, then releases the lock', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const clean = await deletionPreview(deps(), target)
+  const file = join(worktree, 'draft.txt')
+  await writeFile(file, 'new work')
+  const result = await deleteTarget(deps(), target, clean.revision)
+  await intact('a', worktree)
+  expect(await readFile(file, 'utf8')).toBe('new work')
+  expect(result).toBe('changed')
+  expect(logs.remove).not.toHaveBeenCalled()
+  expect(store.get().sessions.map(({ id }) => id)).toEqual(['s-a'])
+  const updated = await deletionPreview(deps(), target)
+  expect(updated.losses).toEqual([{ taskId: 'a', uncommitted: 1, commits: 0 }])
+  expect(await deleteTarget(deps(), target, updated.revision)).toBe('deleted')
+  expect(existsSync(worktree)).toBe(false)
+})
+
+it('detects edits, replacements and amended commits even when the counts stay the same', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const preview = (): ReturnType<typeof deletionPreview> => deletionPreview(deps(), target)
+  const file = join(worktree, 'README.md')
+  await writeFile(file, 'edit')
+  const edited = await preview()
+  await writeFile(file, 'another edit')
+  expect(await deleteTarget(deps(), target, edited.revision)).toBe('changed')
+  const replaced = await preview()
+  await runGit(env, worktree, 'restore', 'README.md')
+  await writeFile(join(worktree, 'other file.txt'), 'new')
+  expect((await preview()).losses).toEqual(replaced.losses)
+  expect(await deleteTarget(deps(), target, replaced.revision)).toBe('changed')
+  await runGit(env, worktree, 'commit', '--allow-empty', '-m', 'first')
+  const committed = await preview()
+  await runGit(env, worktree, 'commit', '--amend', '--allow-empty', '-m', 'second')
+  expect((await preview()).losses).toEqual(committed.losses)
+  expect(await deleteTarget(deps(), target, committed.revision)).toBe('changed')
+  expect(logs.remove).not.toHaveBeenCalled()
+  await intact('a', worktree)
+})
+
+it('detects a replacement in the index even when the working file stays untouched', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const file = join(worktree, 'README.md')
+  await writeFile(file, 'first')
+  await runGit(env, worktree, 'add', 'README.md')
+  const first = await runGit(env, worktree, 'rev-parse', ':README.md')
+  await writeFile(file, 'second')
+  await runGit(env, worktree, 'add', 'README.md')
+  await writeFile(file, 'unstaged')
+  const before = await deletionPreview(deps(), target)
+  await runGit(env, worktree, 'update-index', '--cacheinfo', `100644,${first},README.md`)
+  expect((await deletionPreview(deps(), target)).losses).toEqual(before.losses)
+  expect(await deleteTarget(deps(), target, before.revision)).toBe('changed')
+  expect(logs.remove).not.toHaveBeenCalled()
+  expect(await readFile(file, 'utf8')).toBe('unstaged')
+})
+
+it('detects a replaced conflict stage without a working file edit', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const blob = await runGit(env, worktree, 'rev-parse', 'HEAD:README.md')
+  const other = (await gitModule.gitBytes(worktree, ['hash-object', '-w', '--stdin'], env, 'other'))
+    .toString()
+    .trim()
+  const stage = (id: string): Promise<Buffer> =>
+    gitModule.gitBytes(
+      worktree,
+      ['update-index', '--index-info'],
+      env,
+      `100644 ${id} 3\tREADME.md\n`
+    )
+  await runGit(env, worktree, 'update-index', '--force-remove', 'README.md')
+  await stage(blob)
+  const { revision } = await deletionPreview(deps(), target)
+  await stage(other)
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  await intact('a', worktree)
+})
+
+it('detects a second save in an already dirty submodule', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  await runGit(env, worktree, '-c', 'protocol.file.allow=always', 'submodule', 'add', repo, 'sub')
+  await runGit(env, worktree, 'commit', '-m', 'add submodule')
+  const file = join(worktree, 'sub', 'README.md')
+  await writeFile(file, 'first')
+  const { revision } = await deletionPreview(deps(), target)
+  await writeFile(file, 'second')
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  expect(await readFile(file, 'utf8')).toBe('second')
+})
+
+it('counts a detached commit made after the preview and keeps the session', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  await runGit(env, worktree, 'switch', '--detach')
+  const { revision } = await deletionPreview(deps(), target)
+  await runGit(env, worktree, 'commit', '--allow-empty', '-m', 'detached')
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  expect((await deletionPreview(deps(), target)).losses[0]).toMatchObject({
+    commits: 1,
+    detached: true
+  })
+  expect(logs.remove).not.toHaveBeenCalled()
+})
+
+it('detects different unique commits with the same branch tip and count', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const git = (...args: string[]): Promise<string> => runGit(env, worktree, ...args)
+  const left = await git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'left')
+  const right = await git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'right')
+  const merge = await git('commit-tree', 'HEAD^{tree}', '-p', left, '-p', right, '-m', 'merge')
+  await git('update-ref', 'HEAD', merge)
+  await git('branch', 'kept', left)
+  const before = await deletionPreview(deps(), target)
+  await git('branch', '-f', 'kept', right)
+  expect((await deletionPreview(deps(), target)).losses).toEqual(before.losses)
+  expect(await deleteTarget(deps(), target, before.revision)).toBe('changed')
+})
+
+it('rechecks files in a Moly worktree even when the repository is already gone', async () => {
+  const path = join(spaceWorktrees(store.get().spaces[0].id), 'repo', 'a')
+  const worktree = await addTask('a', 'project', false, path)
+  const target = { kind: 'task', id: 'a' } as const
+  await rm(repo, { recursive: true })
+  const { revision } = await deletionPreview(deps(), target)
+  const file = join(worktree, 'README.md')
+  await writeFile(file, 'saved after preview')
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  expect(await readFile(file, 'utf8')).toBe('saved after preview')
+  expect(logs.remove).not.toHaveBeenCalled()
+  await remove(target)
+  expect(existsSync(worktree)).toBe(false)
+})
+
+it.each(['project', 'space'] as const)(
+  'checks every task before deleting the first one in a %s',
+  async (kind) => {
+    let spaceId = ''
+    store.update((draft) => {
+      spaceId = createSpace(draft, 'Pet').id
+      draft.projects[0].spaceId = spaceId
+    })
+    const target = { kind, id: kind === 'project' ? 'project' : spaceId }
+    const a = await addTask('a')
+    const first = await deletionPreview(deps(), target)
+    const b = await addTask('b')
+    expect(await deleteTarget(deps(), target, first.revision)).toBe('changed')
+    const both = await deletionPreview(deps(), target)
+    await writeFile(join(b, 'later.txt'), 'new')
+    expect(await deleteTarget(deps(), target, both.revision)).toBe('changed')
+    expect(logs.remove).not.toHaveBeenCalled()
+    await intact('a', a)
+    await intact('b', b)
+    expect(store.get().sessions).toHaveLength(2)
+  }
+)
+
+it('refuses a new empty project even when the space still has no worktrees', async () => {
+  let id = ''
+  store.update((draft) => {
+    id = createSpace(draft, 'Pet').id
+  })
+  const target = { kind: 'space', id } as const
+  const { revision } = await deletionPreview(deps(), target)
+  store.update((draft) => {
+    draft.projects.push({ ...draft.projects[0], id: 'late', spaceId: id })
+  })
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  expect(store.get().projects.map((p) => p.id)).toEqual(['project', 'late'])
+  expect(store.get().spaces).toHaveLength(2)
+})
+
+it('refuses a stale preview when the repository disappears', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const { revision } = await deletionPreview(deps(), target)
+  await rm(repo, { recursive: true })
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  expect(logs.remove).not.toHaveBeenCalled()
+  expect(existsSync(worktree)).toBe(true)
+  expect(task('a')).toBeDefined()
+})
+
+it('refuses the whole project if a task joins while Git is rechecking the preview', async () => {
+  const a = await addTask('a')
+  const target = { kind: 'project', id: 'project' } as const
+  const { revision } = await deletionPreview(deps(), target)
+  const checking = deps()
+  checking.gitEnv = async () => {
+    store.update((draft) => {
+      draft.tasks.push(taskOf('late', { worktreePath: join(root, 'late') }))
+    })
+    return env
+  }
+  expect(await deleteTarget(checking, target, revision)).toBe('changed')
+  expect(logs.remove).not.toHaveBeenCalled()
+  await intact('a', a)
+})
+
+it('preserves sessions when Git fails during revalidation', async () => {
+  const worktree = await addTask('a')
+  const target = { kind: 'task', id: 'a' } as const
+  const { revision } = await deletionPreview(deps(), target)
+  const failure = vi.spyOn(gitModule, 'git').mockRejectedValue(new Error('git broke'))
+  expect(await deleteTarget(deps(), target, revision)).toBe('changed')
+  const failed = await deletionPreview(deps(), target)
+  await expect(deleteTarget(deps(), target, failed.revision)).rejects.toThrow(
+    t('delete.previewFailed', { message: 'git broke' })
+  )
+  failure.mockRestore()
+  expect(logs.remove).not.toHaveBeenCalled()
+  await intact('a', worktree)
+  await remove(target)
+})
+
 it('previews what a task loses: uncommitted files and commits that only its branch holds', async () => {
   const worktree = await addTask('a')
   await addTask('b')
@@ -149,10 +371,12 @@ it('previews what a task loses: uncommitted files and commits that only its bran
   await runGit(env, worktree, 'commit', '--allow-empty', '-m', 'local one')
   await runGit(env, worktree, 'commit', '--allow-empty', '-m', 'local two')
   expect(await deletionPreview(deps(), { kind: 'task', id: 'a' })).toEqual({
+    revision: expect.any(String),
     losses: [{ taskId: 'a', uncommitted: 2, commits: 2 }],
     missingRepos: []
   })
   expect(await deletionPreview(deps(), { kind: 'project', id: 'project' })).toEqual({
+    revision: expect.any(String),
     losses: [
       { taskId: 'a', uncommitted: 2, commits: 2 },
       { taskId: 'b', uncommitted: 0, commits: 0 }
@@ -167,6 +391,7 @@ it('previews the same loss when git answers in CRLF', async () => {
   await runGit(env, worktree, 'commit', '--allow-empty', '-m', 'local')
   env = await crlfGitEnv(env, root)
   expect(await deletionPreview(deps(), { kind: 'task', id: 'a' })).toEqual({
+    revision: expect.any(String),
     losses: [{ taskId: 'a', uncommitted: 1, commits: 1 }],
     missingRepos: []
   })
@@ -313,6 +538,8 @@ it('a session removal that fails part way keeps the worktree, branch and task; d
 it('never deletes a folder that is not a worktree of the repository; once it is gone, deleting again finishes', async () => {
   const folder = join(root, 'elsewhere')
   await mkdir(folder)
+  // Let the preview succeed, so removal must still verify the link to the project's repository.
+  await runGit(env, folder, 'init', '-b', 'main')
   await writeFile(join(folder, 'keep.txt'), 'keep')
   await runGit(env, repo, 'branch', 'moly/a')
   store.update((draft) => {
@@ -723,8 +950,13 @@ it.each(['project', 'space'] as const)(
     })
     await rm(repo, { recursive: true })
     const target = { kind, id: kind === 'project' ? 'project' : space.spaceId }
-    expect(await deletionPreview(deps(), target)).toEqual({ losses: [], missingRepos: ['project'] })
+    expect(await deletionPreview(deps(), target)).toEqual({
+      revision: expect.any(String),
+      losses: [],
+      missingRepos: ['project']
+    })
     expect(await deletionPreview(deps(), { kind: 'task', id: 'a' })).toEqual({
+      revision: expect.any(String),
       losses: [],
       missingRepos: ['project']
     })

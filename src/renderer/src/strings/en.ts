@@ -2445,6 +2445,8 @@ export const en = {
     noTasks: 'No worktrees.',
     noProjects: 'No projects.',
     checking: 'Checking for unsaved work…',
+    changed:
+      'What would be deleted has changed. Nothing was deleted. Review the details and confirm again.',
     uncommitted: 'Uncommitted changes in its folder ({count})',
     commits: 'Commits on {branch} that are on no remote or other branch ({count})',
     nothingLost: 'Nothing unsaved: its work is committed and on a remote or another branch.',

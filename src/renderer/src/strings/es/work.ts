@@ -87,6 +87,8 @@ export const work: Pick<Translation<'es'>, KeysOf<'work'>> = {
     noTasks: 'No hay worktrees.',
     noProjects: 'No hay proyectos.',
     checking: 'Buscando trabajo sin guardar…',
+    changed:
+      'Ha cambiado lo que se va a eliminar. No se ha eliminado nada. Revisa los detalles y vuelve a confirmar.',
     uncommitted: 'Cambios sin commit en su carpeta ({count})',
     commits: 'Commits en {branch} que no están en ningún remoto ni en otra rama ({count})',
     nothingLost:

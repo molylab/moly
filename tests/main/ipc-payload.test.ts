@@ -162,6 +162,9 @@ it.each<[MolyMethod, unknown[], string]>([
   ['deletionPreview', [{ kind: 'session', id: 's' }], 'target.kind'],
   ['deleteTarget', [{ kind: 'task', id: '' }], 'target.id'],
   ['deleteTarget', [{ kind: 'space', id: 's', extra: 1 }], 'target.extra'],
+  ['deleteTarget', [{ kind: 'task', id: 'x' }], 'revision'],
+  ['deleteTarget', [{ kind: 'task', id: 'x' }, ''], 'revision'],
+  ['deleteTarget', [{ kind: 'task', id: 'x' }, null], 'revision'],
   ['openSession', [null], 'sessionId'],
   ['cancel', [''], 'sessionId'],
   ['editPrompt', ['s1', 'p1', 4], 'text'],
@@ -227,7 +230,8 @@ it('accepts adoption sources and rejects malformed or extra source fields', () =
   expect(parsePayload('removeTask', ['t'])).toEqual(['t'])
   for (const kind of ['task', 'project', 'space'] as const) {
     expect(parsePayload('deletionPreview', [{ kind, id: 'x' }])).toEqual([{ kind, id: 'x' }])
-    expect(parsePayload('deleteTarget', [{ kind, id: 'x' }])).toEqual([{ kind, id: 'x' }])
+    const args = [{ kind, id: 'x' }, 'reviewed']
+    expect(parsePayload('deleteTarget', args)).toEqual(args)
   }
   for (const source of [
     { kind: 'unknown', branch: 'x' },

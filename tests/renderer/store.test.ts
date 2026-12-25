@@ -259,7 +259,7 @@ it('deleting the open worktree opens the session viewed before it in its space',
   state.settings.openedSessions = ['worktree', 'orchestrator']
   useMoly.setState({ state, selectedSessionId: 'worktree' })
   const { openSession } = stubDeletion([removeSessions(state, 'worktree')])
-  await deleteTarget({ kind: 'task', id: 'worktree' })
+  await deleteTarget({ kind: 'task', id: 'worktree' }, 'reviewed')
   expect(useMoly.getState().selectedSessionId).toBe('orchestrator')
   expect(openSession).toHaveBeenCalledWith('orchestrator')
 })
@@ -268,7 +268,7 @@ it('deleting a worktree that is not open keeps the open session', async () => {
   const state = spaceWithWorktrees()
   useMoly.setState({ state, selectedSessionId: 'worktree' })
   const { openSession } = stubDeletion([removeSessions(state, 'recent')])
-  await deleteTarget({ kind: 'task', id: 'recent' })
+  await deleteTarget({ kind: 'task', id: 'recent' }, 'reviewed')
   expect(useMoly.getState().selectedSessionId).toBe('worktree')
   expect(openSession).not.toHaveBeenCalled()
 })
@@ -277,7 +277,7 @@ it("deleting the open worktree with nothing viewed before opens the space's live
   const state = spaceWithWorktrees()
   useMoly.setState({ state, selectedSessionId: 'worktree' })
   stubDeletion([removeSessions(state, 'worktree')])
-  await deleteTarget({ kind: 'task', id: 'worktree' })
+  await deleteTarget({ kind: 'task', id: 'worktree' }, 'reviewed')
   expect(useMoly.getState().selectedSessionId).toBe('recent')
 })
 
@@ -291,7 +291,7 @@ it('deleting a project task by task opens no sibling on the way and ends on the 
     removeSessions(state, 'worktree', 'recent'),
     { ...removeSessions(state, 'worktree', 'recent', 'orchestrator'), projects: [] }
   ])
-  await deleteTarget({ kind: 'project', id: state.projects[0].id })
+  await deleteTarget({ kind: 'project', id: state.projects[0].id }, 'reviewed')
   expect(openSession).not.toHaveBeenCalled()
   expect(useMoly.getState()).toMatchObject({
     selectedSessionId: null,

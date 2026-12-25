@@ -924,8 +924,12 @@ function molyHandlers({
       ),
     deletionPreview: (target) =>
       deletionPreview({ store, sessions: manager, gitEnv, platform }, target),
-    deleteTarget: (target) =>
-      deleteTarget({ store, sessions: manager, gitEnv, platform, secrets: projectSecrets }, target),
+    deleteTarget: (target, revision) =>
+      deleteTarget(
+        { store, sessions: manager, gitEnv, platform, secrets: projectSecrets },
+        target,
+        revision
+      ),
     createSession: ({ taskId, agent, accountId }) => {
       const task = byId(store.get().tasks, taskId, 'task')
       return manager.createSession(

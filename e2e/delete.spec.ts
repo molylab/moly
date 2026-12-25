@@ -26,7 +26,6 @@ test('delete a task, then its project; the repository and its other work stay', 
       return created
     })
     const [notes, typo] = tasks
-    await writeFile(join(notes.worktreePath, 'draft.txt'), 'unsaved\n')
     await expect(sidebar.getByText('Add notes')).toBeVisible()
 
     await sidebar
@@ -34,6 +33,12 @@ test('delete a task, then its project; the repository and its other work stay', 
       .click()
     await sidebar.getByRole('menuitem', { name: t('delete.taskMenu') }).click()
     const taskDialog = page.getByRole('dialog', { name: t('delete.taskTitle') })
+    await expect(taskDialog.getByText(t('delete.nothingLost'))).toBeVisible()
+    const draft = join(notes.worktreePath, 'draft.txt')
+    await writeFile(draft, 'unsaved\n')
+    await taskDialog.getByRole('button', { name: t('delete.confirm'), exact: true }).click()
+    await expect(taskDialog.getByRole('alert')).toHaveText(t('delete.changed'))
+    expect(existsSync(draft)).toBe(true)
     await expect(taskDialog.getByText(t('delete.uncommitted', { count: 1 }))).toBeVisible()
     await expect(taskDialog.getByText(t('delete.taskStays'))).toBeVisible()
     await taskDialog.getByRole('button', { name: t('delete.confirm'), exact: true }).click()
@@ -114,7 +119,7 @@ test('delete a project whose repository folder is gone; the dialog says so', asy
       return { task: created.task, repoPath: project.repoPath }
     })
     await expect(sidebar.getByText('Orphan')).toBeVisible()
-    await rm(repoPath, { recursive: true })
+    await rm(repoPath, { recursive: true, maxRetries: 5 })
 
     await sidebar.getByRole('button', { name: t('space.menu', { name: 'notes-app' }) }).click()
     await sidebar.getByRole('menuitem', { name: t('delete.projectMenu') }).click()

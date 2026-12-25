@@ -48,6 +48,7 @@ beforeEach(() => {
   stubScrollIntoView()
   useMoly.setState(useMoly.getInitialState(), true)
   preview = vi.fn<MolyApi['deletionPreview']>(async (target) => ({
+    revision: 'original',
     losses:
       target.kind === 'task'
         ? [{ taskId: target.id, uncommitted: 3, commits: 2 }]
@@ -57,7 +58,7 @@ beforeEach(() => {
           ],
     missingRepos: []
   }))
-  deleteTarget = vi.fn<MolyApi['deleteTarget']>(async () => {})
+  deleteTarget = vi.fn<MolyApi['deleteTarget']>().mockResolvedValue('deleted')
   mockMoly({
     deletionPreview: preview,
     deleteTarget,
@@ -104,7 +105,7 @@ it('every task menu offers Delete task…; the dialog names what is lost and wha
   ])
     expect(text).toContain(line)
   await click(button(dialog(container), t('delete.confirm')))
-  expect(deleteTarget).toHaveBeenCalledWith({ kind: 'task', id: 'a' })
+  expect(deleteTarget).toHaveBeenCalledWith({ kind: 'task', id: 'a' }, 'original')
   expect(container.querySelector('dialog')).toBeNull()
 })
 
@@ -118,6 +119,88 @@ it('a task with a running turn asks to stop it first and cannot be deleted', asy
   await flush()
   expect(dialog(container).textContent).toContain(t('delete.busy', { task: 'Fix reports' }))
   expect(button(dialog(container), t('delete.confirm')).disabled).toBe(true)
+})
+
+it('waits for a fresh preview when a turn starts and ends in the open dialog', async () => {
+  const state = fixture()
+  const found = await openProjectDialog(state)
+  expect(found.textContent).toContain(t('delete.nothingLost'))
+  const running = structuredClone(state)
+  running.sessions[0].status = 'running'
+  await act(async () => useMoly.setState({ state: running }))
+  expect(found.textContent).not.toContain(t('delete.nothingLost'))
+  expect(button(found, t('delete.confirm')).disabled).toBe(true)
+  const next = Promise.withResolvers<Awaited<ReturnType<MolyApi['deletionPreview']>>>()
+  preview.mockReturnValueOnce(next.promise)
+  await act(async () => useMoly.setState({ state }))
+  expect(preview).toHaveBeenCalledTimes(2)
+  expect(button(found, t('delete.confirm')).disabled).toBe(true)
+  expect(found.textContent).toContain(t('delete.checking'))
+  await act(async () =>
+    next.resolve({
+      revision: 'after-turn',
+      losses: [{ taskId: 'a', uncommitted: 1, commits: 0 }],
+      missingRepos: []
+    })
+  )
+  expect(found.textContent).toContain(t('delete.uncommitted', { count: 1 }))
+  await click(button(found, t('delete.confirm')))
+  expect(deleteTarget).toHaveBeenCalledWith({ kind: 'project', id: 'project' }, 'after-turn')
+})
+
+it('ignores a late preview when another task joins the project', async () => {
+  const state = fixture()
+  const first = Promise.withResolvers<Awaited<ReturnType<MolyApi['deletionPreview']>>>()
+  preview.mockReturnValueOnce(first.promise)
+  const found = await openProjectDialog(state)
+  const next = structuredClone(state)
+  next.tasks.push(taskOf('c', { title: 'Late task' }))
+  preview.mockResolvedValueOnce({
+    revision: 'expanded',
+    losses: [{ taskId: 'c', uncommitted: 1, commits: 0 }],
+    missingRepos: []
+  })
+  await act(async () => useMoly.setState({ state: next }))
+  await act(async () => first.resolve({ revision: 'old', losses: [], missingRepos: [] }))
+  expect(found.textContent).toContain('Late task')
+  expect(found.textContent).toContain(t('delete.uncommitted', { count: 1 }))
+  await click(button(found, t('delete.confirm')))
+  expect(deleteTarget).toHaveBeenCalledWith({ kind: 'project', id: 'project' }, 'expanded')
+})
+
+it('requires another click on the updated preview after an external edit', async () => {
+  const found = await openDialog('task')
+  deleteTarget.mockResolvedValueOnce('changed')
+  preview.mockResolvedValueOnce({
+    revision: 'after-save',
+    losses: [{ taskId: 'a', uncommitted: 4, commits: 2, detached: true }],
+    missingRepos: []
+  })
+  await click(button(found, t('delete.confirm')))
+  await flush()
+  expect(deleteTarget).toHaveBeenCalledTimes(1)
+  expect(alertOutsideTheList(found)).toBe(t('delete.changed'))
+  expect(found.textContent).toContain(t('delete.uncommitted', { count: 4 }))
+  expect(found.textContent).toContain(
+    t('delete.commits', { branch: 'moly/fix-reports / HEAD', count: 2 })
+  )
+  expect(found.textContent).not.toContain(t('delete.uncommitted', { count: 3 }))
+  await click(button(found, t('delete.confirm')))
+  expect(deleteTarget).toHaveBeenLastCalledWith({ kind: 'task', id: 'a' }, 'after-save')
+  expect(found.isConnected).toBe(false)
+})
+
+it('leaves Delete disabled if refreshing a changed preview fails', async () => {
+  const found = await openDialog('task')
+  deleteTarget.mockResolvedValueOnce('changed')
+  preview.mockRejectedValueOnce(new Error('could not refresh'))
+  await click(button(found, t('delete.confirm')))
+  await flush()
+  expect(alertOutsideTheList(found)).toBe(
+    t('delete.previewFailed', { message: 'could not refresh' })
+  )
+  expect(button(found, t('delete.confirm')).disabled).toBe(true)
+  expect(deleteTarget).toHaveBeenCalledTimes(1)
 })
 
 it('the project menu offers Delete project…, listing its tasks and keeping the repository folder', async () => {
@@ -214,7 +297,7 @@ it.each([
 ] as const)(
   'a %s whose repository folder is missing says so instead of what would stay',
   async (kind, note) => {
-    preview.mockResolvedValueOnce({ losses: [], missingRepos: ['project'] })
+    preview.mockResolvedValueOnce({ revision: 'missing', losses: [], missingRepos: ['project'] })
     const found = await openDialog(kind)
     const text = found.textContent
     expect(text).toContain(t(note, { path: '/work/notes' }))
@@ -234,7 +317,7 @@ it('a deletion that fails after its dialog was left shows as an app notice', asy
   state.projects[0].spaceId = pet.id
   let fail: (error: Error) => void = () => {}
   deleteTarget.mockImplementationOnce(
-    () => new Promise<void>((_resolve, reject) => (fail = reject))
+    () => new Promise<'deleted'>((_resolve, reject) => (fail = reject))
   )
   useMoly.setState({ state, settingsView: 'general', settingsSpaceId: pet.id })
   const view = render(createElement(SettingsPanel, { state }))
@@ -270,7 +353,7 @@ it('space settings delete a space after listing its projects, tasks and what hap
   ])
     expect(text).toContain(line)
   await click(button(dialog(container), t('delete.confirm')))
-  expect(deleteTarget).toHaveBeenCalledWith({ kind: 'space', id: pet.id })
+  expect(deleteTarget).toHaveBeenCalledWith({ kind: 'space', id: pet.id }, 'original')
   apply({
     type: 'state',
     state: { ...state, spaces: state.spaces.filter(({ id }) => id !== pet.id) }

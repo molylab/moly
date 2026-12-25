@@ -1246,8 +1246,11 @@ export async function archiveSession(sessionId: string): Promise<void> {
   selectInSpace(project.spaceId, sessionAfterArchive(state, project.spaceId, sessionId))
 }
 
-export function deleteTarget(target: DeletionTarget): Promise<void> {
-  return stayInSpace(() => window.moly.deleteTarget(target))
+export function deleteTarget(
+  target: DeletionTarget,
+  revision: string
+): Promise<'deleted' | 'changed'> {
+  return stayInSpace(() => window.moly.deleteTarget(target, revision))
 }
 
 export function removeSession(sessionId: string): Promise<void> {
@@ -1256,10 +1259,10 @@ export function removeSession(sessionId: string): Promise<void> {
 
 // Sessions leave one state event at a time, so the next session is picked once the whole removal
 // is over, never a sibling about to go.
-async function stayInSpace(remove: () => Promise<void>): Promise<void> {
+async function stayInSpace<T>(remove: () => Promise<T>): Promise<T> {
   const { state, selectedSessionId } = useMoly.getState()
   try {
-    await remove()
+    return await remove()
   } finally {
     const current = useMoly.getState()
     if (state && current.state && selectedSessionId && !current.selectedSessionId) {
