@@ -86,6 +86,7 @@ describe('commands that reach outside this worktree', () => {
     ['git restore .', ['deletes']],
     ['git stash drop', ['deletes']],
     ['git stash -q drop', ['deletes']],
+    ['git stash -q clear', ['deletes']],
     ['git stash clear', ['deletes']],
     ['git branch -D main', ['deletes']],
     ['git tag -d v1.0.0', ['deletes']],
