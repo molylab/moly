@@ -68,7 +68,8 @@ describe('commands that change this worktree', () => {
     'npm run lint:fix',
     'git checkout main',
     'git restore --staged src/a.ts',
-    'git stash'
+    'git stash',
+    'git stash push -m drop'
   ])('%s', (command) => {
     expect(level(command)).toBe('local')
   })
@@ -84,6 +85,7 @@ describe('commands that reach outside this worktree', () => {
     ['git checkout -f', ['deletes']],
     ['git restore .', ['deletes']],
     ['git stash drop', ['deletes']],
+    ['git stash -q drop', ['deletes']],
     ['git stash clear', ['deletes']],
     ['git branch -D main', ['deletes']],
     ['git tag -d v1.0.0', ['deletes']],

@@ -217,8 +217,10 @@ function gitDiscards(sub: string, options: string[]): boolean {
       return has('-f', '--force', '--discard-changes')
     case 'restore':
       return !has('--staged', '-S') || has('--worktree', '-W')
-    case 'stash':
-      return options[0] === 'drop' || options[0] === 'clear'
+    case 'stash': {
+      const sub = options.find((option) => !option.startsWith('-'))
+      return sub === 'drop' || sub === 'clear'
+    }
     case 'branch':
       return has('-d', '-D', '--delete', '-f', '--force')
     case 'tag':
