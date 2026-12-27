@@ -36,6 +36,7 @@ import {
   turn,
   withWorkHarness,
   withHome,
+  withProjectQ,
   work
 } from './work-harness'
 
@@ -43,8 +44,9 @@ withWorkHarness()
 
 describe('the ready-to-send branch where the project is on GitHub', () => {
   let origin: string
+  const pull = { number: 7, url: 'https://github.com/acme/shop/pull/7' }
   const gh: PullRequestGh = {
-    open: vi.fn(async () => ({ number: 7, url: 'https://github.com/acme/shop/pull/7' })),
+    open: vi.fn(async () => pull),
     merge: vi.fn(async () => {}),
     state: vi.fn(async () => 'OPEN' as const),
     failures: vi.fn(async () => '')
@@ -253,6 +255,39 @@ describe('the ready-to-send branch where the project is on GitHub', () => {
       }
     ])
     expect(await runGit(env, repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+  })
+
+  it('moves and holds goals in another repository while GitHub opens a pull request', async () => {
+    await acceptedAndTested()
+    const other = join(root, 'other')
+    await runGit(env, root, 'clone', origin, other)
+    withProjectQ(other)
+    const first = await work.addGoal('q', { text: 'Add search' })
+    const second = await work.addGoal('q', { text: 'Add filters' })
+    const reply = Promise.withResolvers<typeof pull>()
+    vi.mocked(gh.open).mockReturnValueOnce(reply.promise)
+    const sending = work.sendPulls('p', [[task().id]])
+    try {
+      await vi.waitFor(() => expect(gh.open).toHaveBeenCalled(), GIT_STEP)
+      const done = vi.fn()
+      const actions = Promise.all([
+        work.moveGoal('q', second, 'next'),
+        work.holdGoal('q', second)
+      ]).then(done)
+      await vi.waitFor(() => {
+        expect(orchestrators.get('q').goals).toMatchObject([
+          { id: second, heldAt: expect.any(String) },
+          { id: first }
+        ])
+        expect(done).toHaveBeenCalled()
+      })
+      await actions
+      expect(orchestrators.get('p').sent).toEqual([])
+    } finally {
+      reply.resolve(pull)
+      await sending
+    }
+    expect(orchestrators.get('p').sent).toHaveLength(1)
   })
 
   it('opens no pull request when a task conflicts with GitHub main', async () => {
