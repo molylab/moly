@@ -87,7 +87,7 @@ const CASES: [string, Record<string, string>][] = [
   ['async_task_spawned', { asyncTaskId: 'task-1', name: 'Build', taskType: 'shell' }],
   ['async_task_state_update', { asyncTaskId: 'task-1', state: 'completed' }],
   ['subagent_spawned', { subagentSessionId: 'sub-1', name: 'Helper', task: 'Review' }],
-  ['subagent_state_update', { subagentSessionId: 'sub-1', state: 'completed' }],
+  ['subagent_state_update', { subagentSessionId: 'sub-1', state: 'completed' }]
 ]
 
 const ID_FIELDS = ['asyncTaskId', 'subagentSessionId']
@@ -95,7 +95,7 @@ const ID_FIELDS = ['asyncTaskId', 'subagentSessionId']
 const testEmptyIDsMessage = (
   kind: string,
   fields: Record<string, string>,
-  sessionId = 'session-1',
+  sessionId = 'session-1'
 ) => ({ sessionId, update: { sessionUpdate: kind, ...fields } })
 
 describe.each(CASES)('parseAirEnvelope: %s', (kind, fields) => {
@@ -105,8 +105,9 @@ describe.each(CASES)('parseAirEnvelope: %s', (kind, fields) => {
   })
 
   it.each(['', '   '])('rejects sessionId %j', (id) => {
-    expect(() => parseAirEnvelope(testEmptyIDsMessage(kind, fields, id)))
-      .toThrow('Malformed AIR update')
+    expect(() => parseAirEnvelope(testEmptyIDsMessage(kind, fields, id))).toThrow(
+      'Malformed AIR update'
+    )
   })
 
   it.each(['', '   '])('rejects an empty required ID %j', (id) => {
@@ -122,7 +123,7 @@ describe('parseAirEnvelope: future state values', () => {
   it('accepts an unknown state', () => {
     const valid = testEmptyIDsMessage('async_task_state_update', {
       asyncTaskId: 'task-1',
-      state: 'some_future_state',
+      state: 'some_future_state'
     })
     expect(parseAirEnvelope(valid)).toBe(valid)
   })

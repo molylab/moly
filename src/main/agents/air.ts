@@ -81,7 +81,7 @@ export function isContextCompaction(meta: unknown): boolean {
 }
 
 function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 export function parseAirEnvelope(value: unknown): AirEnvelope {
@@ -89,7 +89,7 @@ export function parseAirEnvelope(value: unknown): AirEnvelope {
   const update = asRecord(envelope?.update)
   const kind = update?.sessionUpdate
   if (
-    !isNonEmptyString(envelope?.sessionId) || 
+    !isNonEmptyString(envelope?.sessionId) ||
     !isAirKind(kind) ||
     !AIR_KINDS[kind].every((field) => isNonEmptyString(update?.[field]))
   ) {
