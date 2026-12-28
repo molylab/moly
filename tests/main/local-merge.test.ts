@@ -20,6 +20,7 @@ import {
   type LocalMergeDeps
 } from '../../src/main/finish/local-merge'
 import { KeyedQueue } from '../../src/main/keyed-queue'
+import * as localMergeGit from '../../src/main/orchestrator/local-merge'
 import { defaultState, parseState } from '../../src/main/store'
 import { byId } from '../../src/shared/by-id'
 import { newOrchestrator } from '../../src/shared/orchestrator/state'
@@ -119,6 +120,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -192,12 +194,77 @@ describe('a session with a commit the local folder lacks', () => {
   it('takes the merge out with Undo and keeps the commits the session made since', async () => {
     const before = await head()
     await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    await runGit(env, repo, 'update-ref', 'refs/remotes/origin/main', merged)
+    await runGit(env, repo, 'tag', 'merged', merged)
     const newer = await commit(worktree, 'more.txt', 'more\n')
     await undoLocalMerge(d, 't')
     expect(await head()).toBe(before)
     expect(await runGit(env, repo, 'ls-files')).toBe('README.md')
     expect(await runGit(env, repo, 'rev-parse', 'moly/t')).toBe(newer)
     expect(await bar()).toEqual({ kind: 'ask', ahead: 2, orchestrator: false })
+  })
+
+  it.each(['before', 'after'])(
+    'keeps undone changes out when the later task commits %s Undo',
+    async (timing) => {
+      await mergeIntoLocal(d, 's', false)
+      const merged = await head()
+      const laterWorktree = join(root, 'later-worktree')
+      await runGit(env, repo, 'worktree', 'add', '-q', '-b', 'moly/later', laterWorktree, 'main')
+      state.tasks.push(
+        taskOf('later', { branch: 'moly/later', worktreePath: laterWorktree, baseRef: 'main' })
+      )
+      state.sessions.push(sessionOf('later-session', { taskId: 'later' }))
+      if (timing === 'before') await commit(laterWorktree, 'later.txt', 'later\n')
+
+      await undoLocalMerge(d, 't')
+      expect(await runGit(env, repo, 'show', '-s', '--format=%P', 'main')).toBe(merged)
+      expect(await runGit(env, repo, 'ls-files')).toBe('README.md')
+      expect(state.tasks[0].localMerge?.merge).toBeUndefined()
+
+      if (timing === 'after') await commit(laterWorktree, 'later.txt', 'later\n')
+      await mergeIntoLocal(d, 'later-session', false)
+      expect(await readFile(join(repo, 'later.txt'), 'utf8')).toBe('later\n')
+      await expect(readFile(join(repo, 'hello.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+  )
+
+  it('reports a failed revert and keeps Undo available', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    const record = state.tasks[0].localMerge?.merge
+    await runGit(env, repo, 'branch', 'moly/later', 'main')
+    await runGit(env, repo, 'config', 'commit.gpgSign', 'true')
+    await runGit(env, repo, 'config', 'gpg.program', join(root, 'missing-signer'))
+
+    await expect(undoLocalMerge(d, 't')).rejects.toThrow('Could not take the merge out of main')
+    expect(await head()).toBe(merged)
+    expect(await runGit(env, repo, 'status', '--porcelain')).toBe('')
+    expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
+    expect(state.tasks[0].localMerge?.merge).toEqual(record)
+    expect(await bar()).toEqual({ kind: 'merged' })
+  })
+
+  it('reports an aborted revert and keeps Undo available', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    const record = state.tasks[0].localMerge?.merge
+    await runGit(env, repo, 'branch', 'moly/later', 'main')
+    const takeOut = vi.spyOn(localMergeGit, 'takeOut').mockResolvedValueOnce(false)
+
+    await expect(undoLocalMerge(d, 't')).rejects.toThrow(
+      t('localMerge.undo.failed', { target: 'main', reason: t('errors.gitFailed') })
+    )
+    expect(takeOut).toHaveBeenCalledWith(
+      repo,
+      expect.objectContaining({ commit: merged }),
+      'revert',
+      env
+    )
+    expect(await head()).toBe(merged)
+    expect(state.tasks[0].localMerge?.merge).toEqual(record)
+    expect(await bar()).toEqual({ kind: 'merged' })
   })
 
   it('shows the folder on another branch or none in the bar until it is back on its own', async () => {

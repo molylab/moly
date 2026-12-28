@@ -347,12 +347,15 @@ export async function originUrl(repoPath: string, env: NodeJS.ProcessEnv): Promi
   }
 }
 
-export async function listBranches(repoPath: string, env: NodeJS.ProcessEnv): Promise<string[]> {
-  return splitLines(
-    (
-      await git(repoPath, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/'], env)
-    ).trim()
-  ).filter(Boolean)
+export async function listBranches(
+  repoPath: string,
+  env: NodeJS.ProcessEnv,
+  contains?: string
+): Promise<string[]> {
+  const args = ['for-each-ref', '--format=%(refname:lstrip=2)']
+  if (contains !== undefined) args.push(`--contains=${contains}`)
+  const out = await git(repoPath, [...args, 'refs/heads/'], env)
+  return splitLines(out.trim()).filter(Boolean)
 }
 
 export async function branchTip(

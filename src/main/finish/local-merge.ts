@@ -46,7 +46,8 @@ import {
   gitBytes,
   gitFailureReason,
   gitOutputOf,
-  hasRemote
+  hasRemote,
+  listBranches
 } from '../git'
 import { porcelainPaths } from '../../shared/git-paths'
 import { splitLines } from '../../shared/lines'
@@ -310,8 +311,8 @@ async function mergeTask(
   }
 }
 
-// Puts the default branch back on its commit from before the merge, only while it still stands at
-// the merge. The branch keeps whatever the session committed since.
+// Undo requires the target to still point at the merge. If another branch contains it, keep the
+// merge in the target's history so merging that branch later cannot bring the changes back.
 export function undoLocalMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
   return d.queue.run(taskId, () => undoMerge(d, taskId))
 }
@@ -328,7 +329,9 @@ async function undoMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
     if (refusal) throw new Error(refusal)
     if (facts.targetTip !== merge.commit) throw new Error(t('localMerge.undo.moved', { target }))
     try {
-      await takeOut(repoPath, taskMerge, 'restore', env)
+      const branchesWithMerge = await listBranches(repoPath, env, merge.commit)
+      const step = branchesWithMerge.some((branch) => branch !== target) ? 'revert' : 'restore'
+      if (!(await takeOut(repoPath, taskMerge, step, env))) throw new Error(t('errors.gitFailed'))
     } catch (error) {
       throw new Error(t('localMerge.undo.failed', { target, reason: gitFailureReason(error) }), {
         cause: error
