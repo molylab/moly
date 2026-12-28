@@ -83,14 +83,21 @@ it('accepts shell tasks and new states but rejects missing task identities', () 
   ).toThrow('Malformed AIR update: async_task_spawned')
 })
 
-const CASES: [string, Record<string, string>][] = [
-  ['async_task_spawned', { asyncTaskId: 'task-1', name: 'Build', taskType: 'shell' }],
-  ['async_task_state_update', { asyncTaskId: 'task-1', state: 'completed' }],
-  ['subagent_spawned', { subagentSessionId: 'sub-1', name: 'Helper', task: 'Review' }],
-  ['subagent_state_update', { subagentSessionId: 'sub-1', state: 'completed' }]
+const CASES: [string, string, Record<string, string>][] = [
+  [
+    'async_task_spawned',
+    'asyncTaskId',
+    { asyncTaskId: 'task-1', name: 'Build', taskType: 'shell' }
+  ],
+  ['async_task_progress', 'asyncTaskId', { asyncTaskId: 'task-1' }],
+  ['async_task_state_update', 'asyncTaskId', { asyncTaskId: 'task-1', state: 'completed' }],
+  [
+    'subagent_spawned',
+    'subagentSessionId',
+    { subagentSessionId: 'sub-1', name: 'Helper', task: 'Review' }
+  ],
+  ['subagent_state_update', 'subagentSessionId', { subagentSessionId: 'sub-1', state: 'completed' }]
 ]
-
-const ID_FIELDS = ['asyncTaskId', 'subagentSessionId']
 
 const testEmptyIDsMessage = (
   kind: string,
@@ -98,7 +105,7 @@ const testEmptyIDsMessage = (
   sessionId = 'session-1'
 ) => ({ sessionId, update: { sessionUpdate: kind, ...fields } })
 
-describe.each(CASES)('parseAirEnvelope: %s', (kind, fields) => {
+describe.each(CASES)('parseAirEnvelope: %s', (kind, idField, fields) => {
   it('accepts non-empty IDs', () => {
     const valid = testEmptyIDsMessage(kind, fields)
     expect(parseAirEnvelope(valid)).toBe(valid)
@@ -111,10 +118,7 @@ describe.each(CASES)('parseAirEnvelope: %s', (kind, fields) => {
   })
 
   it.each(['', '   '])('rejects an empty required ID %j', (id) => {
-    const idField = ID_FIELDS.find((field) => field in fields)
-    expect(idField).toBeDefined()
-
-    const invalid = testEmptyIDsMessage(kind, { ...fields, [idField!]: id })
+    const invalid = testEmptyIDsMessage(kind, { ...fields, [idField]: id })
     expect(() => parseAirEnvelope(invalid)).toThrow('Malformed AIR update')
   })
 })
