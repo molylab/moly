@@ -29,7 +29,94 @@ it.each([
   [['api', 'repos/o/r/pulls/x/merge'], 'pr', null],
   [['api', 'merges'], 'pr', null],
   [['api', 'repos/o/r/merges'], 'xyz', API_MERGE],
-  [['api', 'repos/o/r/merges'], 'direct', null]
+  [['api', 'repos/o/r/merges'], 'direct', null],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1/merge//'], 'pr', API_MERGE],
+  [['api', '-X', 'POST', 'repos/o/r/merges//'], 'pr', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1/MERGE'], 'pr', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1/%6derge'], 'pr', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1/%256derge'], 'pr', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r//pulls//12//merge///?a=1#b'], 'pr', API_MERGE],
+  [['api', '-X', 'POST', 'repos/o/r/MERGES///'], 'manual', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1/merge%2f'], 'pr', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1/MERGE'], 'pr-auto', null],
+  [['api', 'repos/o/r/pulls/1/merge%ZZ'], 'pr', null],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { pullRequest { merged } } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      '-f',
+      'query=mutation { m: mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }',
+      'graphql'
+    ],
+    'manual',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-fquery=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      '/api/graphql/',
+      '--raw-field=query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'https://api.github.com/graphql',
+      '-F',
+      'query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { pullRequest { merged } } }'
+    ],
+    'pr-auto',
+    null
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { pullRequest { merged } } }'
+    ],
+    'direct',
+    null
+  ],
+  [['api', 'graphql', '-f', 'query=query { viewer { login } }'], 'pr', null],
+  [['api', 'graphql', '-f', 'query=@literal-not-a-file'], 'pr', null],
+  [['api', 'graphql', '-F', 'query=@merge.graphql'], 'pr', API_MERGE],
+  [['api', 'graphql', '-Fquery=@merge.graphql'], 'manual', API_MERGE],
+  [['api', 'graphql', '--input', 'payload.json'], 'pr', API_MERGE],
+  [['api', 'graphql', '--input=payload.json'], 'pr', API_MERGE],
+  [['api', 'graphql', '--input', '-'], 'pr', API_MERGE],
+  [['api', 'graphql', '--input', 'payload.json'], 'pr-auto', null],
+  [['api', 'graphql', '--input', 'payload.json'], 'direct', null]
 ])('gh %j under %s', (args, policy, message) => {
   const found = verdict(args, { ...session, MOLY_MERGE_POLICY: policy })
   if (message === null) expect(found).toBeNull()
