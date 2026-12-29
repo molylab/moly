@@ -161,6 +161,7 @@ export const AGENT_ONLY_KEYS: readonly StringKey[] = [
   'localMerge.agent.commit',
   'localMerge.agent.fixClash',
   'mergeGuards.apiMerge',
+  'mergeGuards.unseenQuery',
   'mergeGuards.compared',
   'mergeGuards.comparedReport',
   'mergeGuards.direct',
