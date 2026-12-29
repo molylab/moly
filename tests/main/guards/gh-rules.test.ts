@@ -116,7 +116,77 @@ it.each([
   [['api', 'graphql', '--input=payload.json'], 'pr', API_MERGE],
   [['api', 'graphql', '--input', '-'], 'pr', API_MERGE],
   [['api', 'graphql', '--input', 'payload.json'], 'pr-auto', null],
-  [['api', 'graphql', '--input', 'payload.json'], 'direct', null]
+  [['api', 'graphql', '--input', 'payload.json'], 'direct', null],
+  [
+    [
+      'api',
+      'graphql',
+      '-f=query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [['api', 'graphql', '-F=query=@merge.graphql'], 'pr', API_MERGE],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { enablePullRequestAutoMerge(input: { pullRequestId: "PR_id", mergeMethod: SQUASH }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { enablePullRequestAutoMerge(input: { pullRequestId: "PR_id", mergeMethod: SQUASH }) { clientMutationId } }'
+    ],
+    'manual',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { enablePullRequestAutoMerge(input: { pullRequestId: "PR_id", mergeMethod: SQUASH }) { clientMutationId } }'
+    ],
+    'pr-auto',
+    null
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { enqueuePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { enqueuePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'manual',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { enqueuePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr-auto',
+    null
+  ]
 ])('gh %j under %s', (args, policy, message) => {
   const found = verdict(args, { ...session, MOLY_MERGE_POLICY: policy })
   if (message === null) expect(found).toBeNull()

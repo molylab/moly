@@ -56,12 +56,17 @@ function recordField(call: GhCall, field: string, typed: boolean): void {
   else call.graphqlQueries.push(value)
 }
 
+function shortFlagValue(arg: string): string {
+  const rest = arg.slice(2)
+  return rest.startsWith('=') ? rest.slice(1) : rest
+}
+
 function attachedField(arg: string): { value: string; typed: boolean } | null {
   if (arg.startsWith('--raw-field='))
     return { value: arg.slice('--raw-field='.length), typed: false }
   if (arg.startsWith('--field=')) return { value: arg.slice('--field='.length), typed: true }
-  if (arg.startsWith('-f') && arg.length > 2) return { value: arg.slice(2), typed: false }
-  if (arg.startsWith('-F') && arg.length > 2) return { value: arg.slice(2), typed: true }
+  if (arg.startsWith('-f') && arg.length > 2) return { value: shortFlagValue(arg), typed: false }
+  if (arg.startsWith('-F') && arg.length > 2) return { value: shortFlagValue(arg), typed: true }
   return null
 }
 
@@ -134,7 +139,7 @@ export function parseGh(args: readonly string[]): GhCall {
 
 // Spans path segments: repos/o/r/pulls/1/x/merge is a merge too.
 const PULL_MERGE = /\/pulls\/[0-9].*\/merge$/s
-const GRAPHQL_PULL_MERGE = /\bmergePullRequest\b/
+const GRAPHQL_PULL_MERGE = /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b/
 
 function normalizeApiPath(raw: string): string {
   let path = raw.replace(/[?#].*$/s, '')
