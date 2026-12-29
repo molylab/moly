@@ -10,6 +10,7 @@ function verdict(args: string[], env: GuardEnv = session): string | null {
 
 const PR_MERGE = "gh pr merge is blocked by this project's merge policy"
 const API_MERGE = "merging through gh api is blocked by this project's merge policy"
+const UNSEEN_QUERY = "Pass the query inline: gh api graphql -f query='...'"
 const REFUSED = 'This command is not available in this session.'
 
 it.each([
@@ -40,6 +41,8 @@ it.each([
   [['api', '-X', 'PUT', 'repos/o/r/pulls/1/merge%2f'], 'pr', API_MERGE],
   [['api', '-X', 'PUT', 'repos/o/r/pulls/1/MERGE'], 'pr-auto', null],
   [['api', 'repos/o/r/pulls/1/merge%ZZ'], 'pr', null],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1%3F/merge'], 'pr', API_MERGE],
+  [['api', '-X', 'PUT', 'repos/o/r/pulls/1%23x/merge'], 'pr', API_MERGE],
   [
     [
       'api',
@@ -110,11 +113,11 @@ it.each([
   ],
   [['api', 'graphql', '-f', 'query=query { viewer { login } }'], 'pr', null],
   [['api', 'graphql', '-f', 'query=@literal-not-a-file'], 'pr', null],
-  [['api', 'graphql', '-F', 'query=@merge.graphql'], 'pr', API_MERGE],
-  [['api', 'graphql', '-Fquery=@merge.graphql'], 'manual', API_MERGE],
-  [['api', 'graphql', '--input', 'payload.json'], 'pr', API_MERGE],
-  [['api', 'graphql', '--input=payload.json'], 'pr', API_MERGE],
-  [['api', 'graphql', '--input', '-'], 'pr', API_MERGE],
+  [['api', 'graphql', '-F', 'query=@merge.graphql'], 'pr', UNSEEN_QUERY],
+  [['api', 'graphql', '-Fquery=@merge.graphql'], 'manual', UNSEEN_QUERY],
+  [['api', 'graphql', '--input', 'payload.json'], 'pr', UNSEEN_QUERY],
+  [['api', 'graphql', '--input=payload.json'], 'pr', UNSEEN_QUERY],
+  [['api', 'graphql', '--input', '-'], 'pr', UNSEEN_QUERY],
   [['api', 'graphql', '--input', 'payload.json'], 'pr-auto', null],
   [['api', 'graphql', '--input', 'payload.json'], 'direct', null],
   [
@@ -126,7 +129,7 @@ it.each([
     'pr',
     API_MERGE
   ],
-  [['api', 'graphql', '-F=query=@merge.graphql'], 'pr', API_MERGE],
+  [['api', 'graphql', '-F=query=@merge.graphql'], 'pr', UNSEEN_QUERY],
   [
     [
       'api',
@@ -155,8 +158,8 @@ it.each([
     'pr',
     API_MERGE
   ],
-  [['api', 'graphql', '-iF', 'query=@merge.graphql'], 'pr', API_MERGE],
-  [['api', 'graphql', '-iF=query=@merge.graphql'], 'manual', API_MERGE],
+  [['api', 'graphql', '-iF', 'query=@merge.graphql'], 'pr', UNSEEN_QUERY],
+  [['api', 'graphql', '-iF=query=@merge.graphql'], 'manual', UNSEEN_QUERY],
   [
     [
       'api',
@@ -215,6 +218,46 @@ it.each([
       'query=mutation { enqueuePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
     ],
     'pr-auto',
+    null
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergeBranch(input: { repositoryId: "R_id", base: "main", head: "work" }) { clientMutationId } }'
+    ],
+    'manual',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergeBranch(input: { repositoryId: "R_id", base: "main", head: "work" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergeBranch(input: { repositoryId: "R_id", base: "main", head: "work" }) { clientMutationId } }'
+    ],
+    'pr-auto',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=mutation { mergeBranch(input: { repositoryId: "R_id", base: "main", head: "work" }) { clientMutationId } }'
+    ],
+    'direct',
     null
   ]
 ])('gh %j under %s', (args, policy, message) => {

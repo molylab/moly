@@ -140,7 +140,9 @@ export function parseGh(args: readonly string[]): GhCall {
 // Spans path segments: repos/o/r/pulls/1/x/merge is a merge too.
 const PULL_MERGE = /\/pulls\/[0-9].*\/merge$/s
 const GRAPHQL_PULL_MERGE = /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b/
+const GRAPHQL_BRANCH_MERGE = /\bmergeBranch\b/
 
+// An encoded ? or # is part of the path, so only the raw ones end it.
 function normalizeApiPath(raw: string): string {
   let path = raw.replace(/[?#].*$/s, '')
   for (let i = 0; i < 3; i++) {
@@ -151,7 +153,7 @@ function normalizeApiPath(raw: string): string {
       break
     }
     if (decoded === path) break
-    path = decoded.replace(/[?#].*$/s, '')
+    path = decoded
   }
   return path.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase()
 }
@@ -180,15 +182,15 @@ export function ghRefusal(call: GhCall, env: GuardEnv, platform: Platform): Refu
     return { code: 1, message: tEnglish('mergeGuards.prMerge', { policy }) }
   if (call.command === 'api' && policy !== 'direct') {
     const path = normalizeApiPath(call.requestPath)
+    const queries = isGraphqlPath(path) ? call.graphqlQueries : []
     const apiMerge: Refusal = { code: 1, message: tEnglish('mergeGuards.apiMerge', { policy }) }
-    if (path.endsWith('/merges')) return apiMerge
+    if (path.endsWith('/merges') || queries.some((query) => GRAPHQL_BRANCH_MERGE.test(query)))
+      return apiMerge
     if (policy !== 'pr-auto') {
-      if (PULL_MERGE.test(path)) return apiMerge
-      if (
-        isGraphqlPath(path) &&
-        (call.opaqueBody || call.graphqlQueries.some((query) => GRAPHQL_PULL_MERGE.test(query)))
-      )
+      if (PULL_MERGE.test(path) || queries.some((query) => GRAPHQL_PULL_MERGE.test(query)))
         return apiMerge
+      if (isGraphqlPath(path) && call.opaqueBody)
+        return { code: 1, message: tEnglish('mergeGuards.unseenQuery', { policy }) }
     }
   }
   return null
