@@ -103,7 +103,10 @@ const testEmptyIDsMessage = (
   kind: string,
   fields: Record<string, string>,
   sessionId = 'session-1'
-) => ({ sessionId, update: { sessionUpdate: kind, ...fields } })
+): { sessionId: string; update: Record<string, string> } => ({
+  sessionId,
+  update: { sessionUpdate: kind, ...fields }
+})
 
 describe.each(CASES)('parseAirEnvelope: %s', (kind, idField, fields) => {
   it('accepts non-empty IDs', () => {
