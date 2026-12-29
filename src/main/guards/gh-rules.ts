@@ -12,27 +12,21 @@ export interface GhCall {
   opaqueBody: boolean
 }
 
-const VALUE_FLAGS = new Set([
-  '-R',
+const LONG_VALUE_FLAGS = new Set([
   '--repo',
   '--hostname',
-  '-X',
   '--method',
-  '-F',
   '--field',
-  '-f',
   '--raw-field',
-  '-H',
   '--header',
   '--input',
-  '-q',
   '--jq',
-  '-t',
   '--template',
   '--cache',
-  '-p',
   '--preview'
 ])
+
+const SHORT_VALUE_FLAGS = new Set(['R', 'X', 'F', 'f', 'H', 'q', 't', 'p'])
 
 const STORED_LOGIN_COMMANDS = new Set([
   'token',
@@ -42,9 +36,6 @@ const STORED_LOGIN_COMMANDS = new Set([
   'refresh',
   'setup-git'
 ])
-
-const RAW_FIELD_FLAGS = new Set(['-f', '--raw-field'])
-const TYPED_FIELD_FLAGS = new Set(['-F', '--field'])
 
 function recordField(call: GhCall, field: string, typed: boolean): void {
   const eq = field.indexOf('=')
@@ -56,18 +47,8 @@ function recordField(call: GhCall, field: string, typed: boolean): void {
   else call.graphqlQueries.push(value)
 }
 
-function shortFlagValue(arg: string): string {
-  const rest = arg.slice(2)
-  return rest.startsWith('=') ? rest.slice(1) : rest
-}
-
-function attachedField(arg: string): { value: string; typed: boolean } | null {
-  if (arg.startsWith('--raw-field='))
-    return { value: arg.slice('--raw-field='.length), typed: false }
-  if (arg.startsWith('--field=')) return { value: arg.slice('--field='.length), typed: true }
-  if (arg.startsWith('-f') && arg.length > 2) return { value: shortFlagValue(arg), typed: false }
-  if (arg.startsWith('-F') && arg.length > 2) return { value: shortFlagValue(arg), typed: true }
-  return null
+function stripLeadingEquals(value: string): string {
+  return value.startsWith('=') ? value.slice(1) : value
 }
 
 // "Not set yet" is the empty string, so an empty argument leaves the slot open for the next one.
@@ -110,24 +91,43 @@ export function parseGh(args: readonly string[]): GhCall {
         call.opaqueBody = true
         continue
       }
-      if (RAW_FIELD_FLAGS.has(arg)) {
+      if (arg === '--raw-field') {
         pendingField = 'raw'
         continue
       }
-      if (TYPED_FIELD_FLAGS.has(arg)) {
+      if (arg.startsWith('--raw-field=')) {
+        recordField(call, arg.slice('--raw-field='.length), false)
+        continue
+      }
+      if (arg === '--field') {
         pendingField = 'typed'
         continue
       }
-      const field = attachedField(arg)
-      if (field) {
-        recordField(call, field.value, field.typed)
+      if (arg.startsWith('--field=')) {
+        recordField(call, arg.slice('--field='.length), true)
         continue
       }
-      if (VALUE_FLAGS.has(arg)) {
+      if (LONG_VALUE_FLAGS.has(arg)) {
         skip = true
         continue
       }
-      if (arg.startsWith('-')) continue
+      if (arg.startsWith('--')) continue
+      if (arg.startsWith('-') && arg.length > 1) {
+        for (let i = 1; i < arg.length; i++) {
+          const flag = arg[i]
+          if (!SHORT_VALUE_FLAGS.has(flag)) continue
+          const rest = arg.slice(i + 1)
+          if (flag === 'f' || flag === 'F') {
+            const typed = flag === 'F'
+            if (rest.length > 0) recordField(call, stripLeadingEquals(rest), typed)
+            else pendingField = typed ? 'typed' : 'raw'
+          } else if (rest.length === 0) {
+            skip = true
+          }
+          break
+        }
+        continue
+      }
     }
     if (call.command === '') call.command = arg
     else if ((call.command === 'pr' || call.command === 'auth') && call.subcommand === '')

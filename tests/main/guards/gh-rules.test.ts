@@ -131,6 +131,36 @@ it.each([
     [
       'api',
       'graphql',
+      '-if',
+      'query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-ifquery=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [
+    [
+      'api',
+      'graphql',
+      '-if=query=mutation { mergePullRequest(input: { pullRequestId: "PR_id" }) { clientMutationId } }'
+    ],
+    'pr',
+    API_MERGE
+  ],
+  [['api', 'graphql', '-iF', 'query=@merge.graphql'], 'pr', API_MERGE],
+  [['api', 'graphql', '-iF=query=@merge.graphql'], 'manual', API_MERGE],
+  [
+    [
+      'api',
+      'graphql',
       '-f',
       'query=mutation { enablePullRequestAutoMerge(input: { pullRequestId: "PR_id", mergeMethod: SQUASH }) { clientMutationId } }'
     ],
