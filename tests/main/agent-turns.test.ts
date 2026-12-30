@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -729,6 +729,43 @@ describe('agent turns', () => {
       expect(await s.read('notes.log')).toBe('mine\n')
       expect(await s.read('.gitignore')).toBe('*.log\n')
       expect(await s.read('a.txt')).toBe('changed\n')
+    })
+
+    it('a file the reply rewrites and starts ignoring blocks going back until it is moved aside', async () => {
+      const s = await setup()
+      await s.put('notes.log', 'mine\n')
+      await s.startBatch('main', 'first')
+      await s.put('notes.log', 'rewritten\n')
+      await s.put('.gitignore', '*.log\n')
+      await s.endBatch('Done.', 'main')
+      expect((await s.turns.previewRestore('task', 'first', 'before')).conflicts).toEqual([
+        'notes.log'
+      ])
+      await expect(s.turns.restoreFiles('task', 'first', 'before')).rejects.toThrow('notes.log')
+      await expect(s.turns.revert('task', turnsOf(s)[0].id)).rejects.toThrow('notes.log')
+      expect(await s.read('notes.log')).toBe('rewritten\n')
+      expect(await s.read('.gitignore')).toBe('*.log\n')
+      await rm(join(s.tree, 'notes.log'))
+      await s.turns.restoreFiles('task', 'first', 'before')
+      expect(await s.read('notes.log')).toBe('mine\n')
+      expect(await s.read('.gitignore')).toBeNull()
+    })
+
+    it('a reply that turns a folder it starts ignoring into a link keeps its checkpoint', async () => {
+      const s = await setup()
+      await mkdir(join(s.tree, 'packages', 'a'), { recursive: true })
+      await s.put('packages/a/index.js', 'a\n')
+      await s.startBatch()
+      await s.put('.gitignore', 'packages/\n')
+      await rm(join(s.tree, 'packages', 'a'), { recursive: true })
+      await symlink(s.tree, join(s.tree, 'packages', 'a'), 'junction')
+      await s.endBatch()
+      const [turn] = turnsOf(s)
+      expect(turn.after).not.toBeNull()
+      expect(turn.files.map(({ path }) => path).sort()).toEqual([
+        '.gitignore',
+        'packages/a/index.js'
+      ])
     })
 
     it('a file deleted from a folder the reply starts ignoring comes back', async () => {

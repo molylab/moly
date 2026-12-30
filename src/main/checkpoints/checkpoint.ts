@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import type { FileChange, FileState } from '../../shared/checkpoint'
 import { splitLines, withoutLineEnd } from '../../shared/lines'
 import { t } from '../../renderer/src/strings/t'
 import { renameHeld } from '../busy-file'
-import { hasCode, NO_FOLDER, unlessCode } from '../errno'
+import { hasCode, unlessCode } from '../errno'
 import { git, gitBytes, gitToFile } from '../git'
 import {
   listIgnored,
@@ -248,8 +248,30 @@ export function diffManifests(before: Manifest, after: Manifest): FileChange[] {
   return changes
 }
 
+// A file that cannot be read safely counts as changed, so that going back stops at it.
+async function isUntouched(
+  worktree: string,
+  path: string,
+  entry: Manifest['entries'][string]
+): Promise<boolean> {
+  try {
+    const onDisk = await stateInWorktree(worktree, path)
+    if (onDisk && sameMetadata(onDisk, entry)) return true
+    if (
+      onDisk?.type === 'file' &&
+      entry.type === 'file' &&
+      onDisk.size !== (entry.size ?? onDisk.size)
+    )
+      return false
+    const current = await currentStates(worktree, [{ path, before: null, after: entry }])
+    return sameState(current.get(path) ?? null, entry)
+  } catch {
+    return false
+  }
+}
+
 // The changes from one point to a later one. A file missing from the later manifest because it became
-// ignored is still on disk, so it was not deleted.
+// ignored did not change if it is still on disk as it was.
 export async function changesBetween(
   worktree: string,
   before: Manifest,
@@ -258,11 +280,11 @@ export async function changesBetween(
   const nowIgnored = ignoredIn(after)
   const changes: FileChange[] = []
   for (const change of diffManifests(before, after)) {
-    const stillThere =
+    const untouched =
       change.after === null &&
       nowIgnored(change.path) &&
-      (await unlessCode(NO_FOLDER, null, lstat(join(worktree, change.path)))) !== null
-    if (!stillThere) changes.push(change)
+      (await isUntouched(worktree, change.path, before.entries[change.path]))
+    if (!untouched) changes.push(change)
   }
   return changes
 }
