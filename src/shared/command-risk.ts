@@ -199,9 +199,19 @@ function packageRisk(args: string[]): Risk {
   return scriptRisk(sub)
 }
 
+function optionHasFlag(option: string, flag: string): boolean {
+  if (flag.length === 2 && flag.startsWith('-') && flag !== '--') {
+    return option.startsWith('-') && !option.startsWith('--') && option.slice(1).includes(flag[1])
+  }
+  return option === flag
+}
+
 // Throws away uncommitted work or a ref of the repository every worktree shares.
 function gitDiscards(sub: string, options: string[]): boolean {
-  const has = (...flags: string[]): boolean => options.some((option) => flags.includes(option))
+  const endOfFlags = options.indexOf('--')
+  const flagOptions = endOfFlags === -1 ? options : options.slice(0, endOfFlags + 1)
+  const has = (...flags: string[]): boolean =>
+    flagOptions.some((option) => flags.some((flag) => optionHasFlag(option, flag)))
   switch (sub) {
     case 'clean':
     case 'rm':
@@ -237,7 +247,10 @@ function gitRisk(args: string[]): Risk {
   if (gitDiscards(sub, options)) return outside('deletes')
   if (GIT_NETWORK.has(sub)) return outside('network')
   if (GIT_HISTORY.has(sub)) return safe('history')
-  const listing = options.every((option) => option.startsWith('-') && !/^-[dDmM]$/.test(option))
+  const listing = options.every(
+    (option) =>
+      option.startsWith('-') && (option.startsWith('--') || !/[dDmM]/.test(option.slice(1)))
+  )
   if ((sub === 'branch' || sub === 'tag' || sub === 'remote') && listing) return safe('history')
   if (sub === 'stash' && (options[0] === 'list' || options[0] === 'show')) return safe('history')
   return GIT_LOCAL.has(sub) ? LOCAL : UNKNOWN

@@ -68,6 +68,8 @@ describe('commands that change this worktree', () => {
     'npm run lint:fix',
     'git checkout main',
     'git restore --staged src/a.ts',
+    'git restore -qS src/a.ts',
+    'git branch -am main',
     'git stash'
   ])('%s', (command) => {
     expect(level(command)).toBe('local')
@@ -86,7 +88,18 @@ describe('commands that reach outside this worktree', () => {
     ['git stash drop', ['deletes']],
     ['git stash clear', ['deletes']],
     ['git branch -D main', ['deletes']],
+    ['git branch -df feat', ['deletes']],
+    ['git branch -Df feat', ['deletes']],
+    ['git branch -fd feat', ['deletes']],
     ['git tag -d v1.0.0', ['deletes']],
+    ['git tag -fd v1.0.0', ['deletes']],
+    ['git tag -df v1.0.0', ['deletes']],
+    ['git checkout -qf main', ['deletes']],
+    ['git checkout -qp', ['deletes']],
+    ['git switch -cf new main', ['deletes']],
+    ['git switch -qf main', ['deletes']],
+    ['git restore --staged -qW src/a.ts', ['deletes']],
+    ['git restore -SW src/a.ts', ['deletes']],
     ['git push --force origin feat/checkout', ['publishes']],
     ['npm publish', ['publishes']],
     ['gh pr create --fill', ['publishes']],
