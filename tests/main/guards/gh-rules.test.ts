@@ -19,6 +19,15 @@ it.each([
   [['pr', '--repo=o/r', 'merge'], 'manual', PR_MERGE],
   [['', 'pr', 'merge', '1'], 'pr', PR_MERGE],
   [['--', 'pr', 'merge'], 'pr', PR_MERGE],
+  [['pr', '-', 'merge', '1'], 'pr', PR_MERGE],
+  [['pr', '-bwip', 'merge', '1'], 'pr', PR_MERGE],
+  [['pr', '-b', 'create', 'merge', '1'], 'pr', PR_MERGE],
+  [['pr', '--body', 'wip', 'merge', '1'], 'manual', PR_MERGE],
+  [['pr', '-sb', '--help', 'merge', '1'], 'pr', PR_MERGE],
+  [['pr', '-sb', '-é', 'merge', '1'], 'pr', PR_MERGE],
+  [['pr', '-sb', '-1', '1', 'merge'], 'pr', PR_MERGE],
+  [['-sb', 'pr', '-\ufffd', '-b', 'merge', '5', '1'], 'pr', REFUSED],
+  [['pr', 'create', '-t', 'merge'], 'pr', null],
   [['pr', 'merge'], 'direct', null],
   [['pr', 'merge'], 'pr-auto', null],
   [['pr', 'merge'], 'xyz', null],
@@ -29,6 +38,10 @@ it.each([
   [['api', 'repos/o/r/pulls/1/x/merge'], 'pr', API_MERGE],
   [['api', 'repos/o/r/pulls/x/merge'], 'pr', null],
   [['api', 'merges'], 'pr', null],
+  [['api', '-i=t', 'repos/o/r/merges'], 'pr', API_MERGE],
+  [['-iX', 'api', 'PUT', 'repos/o/r/pulls/1/merge'], 'pr', API_MERGE],
+  [['-it', '--version', 'api', 'repos/o/r/merges'], 'pr', API_MERGE],
+  [['api', '-qmerge', 'repos/o/r/issues', '-X', 'repos/o/r/merges'], 'pr', null],
   [['api', 'repos/o/r/merges'], 'xyz', API_MERGE],
   [['api', 'repos/o/r/merges'], 'direct', null],
   [['api', '-X', 'PUT', 'repos/o/r/pulls/1/merge//'], 'pr', API_MERGE],
@@ -113,7 +126,9 @@ it.each([
   ],
   [['api', 'graphql', '-f', 'query=query { viewer { login } }'], 'pr', null],
   [['api', 'graphql', '-f', 'query=@literal-not-a-file'], 'pr', null],
+  [['api', 'graphql', '-f', 'query[=mutation { mergePullRequest }'], 'pr', API_MERGE],
   [['api', 'graphql', '-F', 'query=@merge.graphql'], 'pr', UNSEEN_QUERY],
+  [['api', 'graphql', '-F', 'query[x=@merge.graphql'], 'pr', UNSEEN_QUERY],
   [['api', 'graphql', '-Fquery=@merge.graphql'], 'manual', UNSEEN_QUERY],
   [['api', 'graphql', '--input', 'payload.json'], 'pr', UNSEEN_QUERY],
   [['api', 'graphql', '--input=payload.json'], 'pr', UNSEEN_QUERY],
@@ -273,10 +288,19 @@ it('reads an empty merge policy as pr', () => {
 it.each([
   [['auth', 'status', '-t']],
   [['auth', '-t', 'x', 'status']],
+  [['auth', 'status', '-at']],
   [['auth', 'status', '--show-token=1']],
-  [['auth', 'token']]
+  [['auth', 'token']],
+  [['auth', '-ubot', 'token']],
+  [['auth', '-u', 'bot', 'token']],
+  [['auth', '-', 'setup-git']],
+  [['auth', '--help', 'token', '--help=false']]
 ])('refuses %j inside a session', (args) => {
   expect(verdict(args)).toBe(REFUSED)
+})
+
+it('allows a host with a t in its name for the sign-in status', () => {
+  expect(verdict(['auth', 'status', '-hgithub.com'])).toBeNull()
 })
 
 it('allows stored login commands outside a session', () => {

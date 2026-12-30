@@ -8,25 +8,23 @@ export interface GhCall {
   subcommand: string
   requestPath: string
   showToken: boolean
+  unreadable: boolean
   graphqlQueries: string[]
   opaqueBody: boolean
 }
 
-const LONG_VALUE_FLAGS = new Set([
-  '--repo',
-  '--hostname',
-  '--method',
-  '--field',
-  '--raw-field',
-  '--header',
-  '--input',
-  '--jq',
-  '--template',
-  '--cache',
-  '--preview'
+// The letter of each gh api flag that takes a value.
+const API_LETTERS = new Map([
+  ['X', '--method'],
+  ['F', '--field'],
+  ['f', '--raw-field'],
+  ['H', '--header'],
+  ['q', '--jq'],
+  ['t', '--template'],
+  ['p', '--preview']
 ])
 
-const SHORT_VALUE_FLAGS = new Set(['R', 'X', 'F', 'f', 'H', 'q', 't', 'p'])
+const API_VALUE_FLAGS = new Set([...API_LETTERS.values(), '--hostname', '--input', '--cache'])
 
 const STORED_LOGIN_COMMANDS = new Set([
   'token',
@@ -37,104 +35,85 @@ const STORED_LOGIN_COMMANDS = new Set([
   'setup-git'
 ])
 
-function recordField(call: GhCall, field: string, typed: boolean): void {
-  const eq = field.indexOf('=')
-  if (eq === -1) return
-  const key = field.slice(0, eq)
-  const value = field.slice(eq + 1)
-  if (key !== 'query') return
-  if (typed && value.startsWith('@')) call.opaqueBody = true
-  else call.graphqlQueries.push(value)
+// -h takes the rest of its argument as the host.
+const SHOWS_TOKEN = /^(?:-[^-h=]*t|--show-token(?:=|$))/
+
+// A flag on its own; gh counts bytes, so a character outside ASCII makes it a group.
+const LONE_FLAG = /^-(?:[^-=\u0080-\uffff]|-[^=]+)$/
+
+// Node shows a broken byte as U+FFFD, so whether gh takes the next word after it cannot be told here.
+const UNREADABLE_FLAG = '-\ufffd'
+
+// A bracket that is not closed ends the name for gh: query[=x is query=x.
+const QUERY_FIELD = /^query(?:\[[^\]=]*)?=/
+
+// gh looks for its command before it knows that command's flags. A flag on its own takes the next word
+// unless gh knows by then that it has no value; one with "=" and grouped letters take none.
+function splitCommand(
+  args: readonly string[],
+  withoutValue: readonly string[]
+): { name: string; rest: string[] } {
+  for (let i = 0; i < args.length; i++) {
+    if (LONE_FLAG.test(args[i]) && !withoutValue.includes(args[i])) i++
+    else if (args[i] !== '' && !args[i].startsWith('-'))
+      return { name: args[i], rest: args.toSpliced(i, 1) }
+  }
+  return { name: '', rest: [...args] }
 }
 
-function stripLeadingEquals(value: string): string {
-  return value.startsWith('=') ? value.slice(1) : value
+// A flag of gh api that takes a value, with the value when it is in the same argument: -ifx and -if=x
+// are both -i and -f with x.
+function apiFlag(arg: string): { name: string; value?: string } | null {
+  if (arg.startsWith('--')) {
+    const [name] = arg.split('=', 1)
+    if (!API_VALUE_FLAGS.has(name)) return null
+    return name === arg ? { name } : { name, value: arg.slice(name.length + 1) }
+  }
+  for (let i = 1; i < arg.length && arg[i] !== '='; i++) {
+    const name = API_LETTERS.get(arg[i])
+    if (name === undefined) continue
+    const rest = arg.slice(i + 1)
+    return rest === '' ? { name } : { name, value: rest.replace(/^=/, '') }
+  }
+  return null
 }
 
-// "Not set yet" is the empty string, so an empty argument leaves the slot open for the next one.
+function readApi(
+  args: readonly string[]
+): Pick<GhCall, 'requestPath' | 'graphqlQueries' | 'opaqueBody'> {
+  const words: string[] = []
+  const graphqlQueries: string[] = []
+  let opaqueBody = false
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--') {
+      words.push(...args.slice(i + 1))
+      break
+    }
+    if (!args[i].startsWith('-')) {
+      words.push(args[i])
+      continue
+    }
+    const flag = apiFlag(args[i])
+    if (!flag) continue
+    const { name, value = args[++i] ?? '' } = flag
+    if (name === '--input') opaqueBody = true
+    if ((name !== '--field' && name !== '--raw-field') || !QUERY_FIELD.test(value)) continue
+    const query = value.slice(value.indexOf('=') + 1)
+    if (name === '--field' && query.startsWith('@')) opaqueBody = true
+    else graphqlQueries.push(query)
+  }
+  return { requestPath: words.find((word) => word !== '') ?? '', graphqlQueries, opaqueBody }
+}
+
 export function parseGh(args: readonly string[]): GhCall {
-  const call: GhCall = {
-    command: '',
-    subcommand: '',
-    requestPath: '',
-    showToken: false,
-    graphqlQueries: [],
-    opaqueBody: false
+  const { name: command, rest } = splitCommand(args, ['--help', '--version'])
+  return {
+    command,
+    subcommand: splitCommand(rest, ['--help']).name,
+    showToken: rest.some((arg) => SHOWS_TOKEN.test(arg)),
+    unreadable: args.includes(UNREADABLE_FLAG),
+    ...readApi(command === 'api' ? rest : [])
   }
-  let skip = false
-  let pendingField: 'raw' | 'typed' | null = null
-  let positional = false
-  for (const arg of args) {
-    // Seen before the skipping below, which reads -t as --template's value flag.
-    if (arg === '-t' || arg === '--show-token' || arg.startsWith('--show-token='))
-      call.showToken = true
-    if (pendingField) {
-      recordField(call, arg, pendingField === 'typed')
-      pendingField = null
-      continue
-    }
-    if (skip) {
-      skip = false
-      continue
-    }
-    if (!positional) {
-      if (arg === '--') {
-        positional = true
-        continue
-      }
-      if (arg === '--input') {
-        call.opaqueBody = true
-        skip = true
-        continue
-      }
-      if (arg.startsWith('--input=')) {
-        call.opaqueBody = true
-        continue
-      }
-      if (arg === '--raw-field') {
-        pendingField = 'raw'
-        continue
-      }
-      if (arg.startsWith('--raw-field=')) {
-        recordField(call, arg.slice('--raw-field='.length), false)
-        continue
-      }
-      if (arg === '--field') {
-        pendingField = 'typed'
-        continue
-      }
-      if (arg.startsWith('--field=')) {
-        recordField(call, arg.slice('--field='.length), true)
-        continue
-      }
-      if (LONG_VALUE_FLAGS.has(arg)) {
-        skip = true
-        continue
-      }
-      if (arg.startsWith('--')) continue
-      if (arg.startsWith('-') && arg.length > 1) {
-        for (let i = 1; i < arg.length; i++) {
-          const flag = arg[i]
-          if (!SHORT_VALUE_FLAGS.has(flag)) continue
-          const rest = arg.slice(i + 1)
-          if (flag === 'f' || flag === 'F') {
-            const typed = flag === 'F'
-            if (rest.length > 0) recordField(call, stripLeadingEquals(rest), typed)
-            else pendingField = typed ? 'typed' : 'raw'
-          } else if (rest.length === 0) {
-            skip = true
-          }
-          break
-        }
-        continue
-      }
-    }
-    if (call.command === '') call.command = arg
-    else if ((call.command === 'pr' || call.command === 'auth') && call.subcommand === '')
-      call.subcommand = arg
-    else if (call.command === 'api' && call.requestPath === '') call.requestPath = arg
-  }
-  return call
 }
 
 // Spans path segments: repos/o/r/pulls/1/x/merge is a merge too.
@@ -164,6 +143,7 @@ function isGraphqlPath(path: string): boolean {
 
 export function ghRefusal(call: GhCall, env: GuardEnv, platform: Platform): Refusal | null {
   const refused: Refusal = { code: 1, message: tEnglish('isolation.refused') }
+  if (call.unreadable) return refused
   const session = inSession(env)
   if (session) {
     if (envValue(env, 'GH_TOKEN') === '') return refused
