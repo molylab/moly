@@ -468,9 +468,9 @@ export async function updateFrom(
     // Read before the abort, which takes the unmerged entries away; none while no merge is open.
     let files: string[]
     try {
-      files = splitLines(
-        await git(worktree, ['diff', '--name-only', '--diff-filter=U'], env)
-      ).filter(Boolean)
+      files = (await git(worktree, ['diff', '--name-only', '-z', '--diff-filter=U'], env))
+        .split('\0')
+        .filter(Boolean)
     } catch (readError) {
       await undoStoppedMerge(worktree, env)
       throw readError
@@ -826,8 +826,8 @@ export async function mergeFiles(
   merge: Pick<TaskMerge, 'before' | 'commit'>,
   env: NodeJS.ProcessEnv
 ): Promise<string[]> {
-  const out = await git(repoPath, ['diff', '--name-only', merge.before, merge.commit], env)
-  return splitLines(out).filter(Boolean)
+  const out = await git(repoPath, ['diff', '--name-only', '-z', merge.before, merge.commit], env)
+  return out.split('\0').filter(Boolean)
 }
 
 export async function readUndoFacts(
