@@ -54,32 +54,18 @@ const DROPS_DATA = /\bdropdb\b|\bflush(?:all|db)\b/i
 const MIGRATES =
   /\bmigrat(?:e|ion|ions)\b|\bdb:(?:migrate|rollback|reset|drop|push)\b|\bdb push\b|\balembic\s+(?:upgrade|downgrade)\b|\bdrizzle-kit\s+(?:push|drop)\b/i
 const SCRIPT_FILE = /(?:\.(?:sh|bash|zsh)|(?:^|\/)Makefile)$/
-const GIT_ESCAPES = new Map<string, number>([
-  ['a', 0x07],
-  ['b', 0x08],
-  ['f', 0x0c],
-  ['n', 0x0a],
-  ['r', 0x0d],
-  ['t', 0x09],
-  ['v', 0x0b],
-  ['"', 0x22],
-  ['\\', 0x5c]
-])
-const UTF8_ENCODER = new TextEncoder()
-const UTF8_DECODER = new TextDecoder('utf-8')
+const GIT_ESCAPES: Record<string, string> = {
+  a: '\x07',
+  b: '\x08',
+  t: '\t',
+  n: '\n',
+  v: '\x0b',
+  f: '\f',
+  r: '\r'
+}
 // The classifier judges where a command reaches against a worktree; only what it deletes counts here.
 const ANY_WORKTREE = '/worktree'
 const SHOWN_PER_REASON = 3
-
-// Strip ASCII control characters for matching only; callers keep the decoded path.
-function withoutControls(path: string): string {
-  let clean = ''
-  for (let at = 0; at < path.length; at++) {
-    const code = path.charCodeAt(at)
-    if (code > 0x1f && code !== 0x7f) clean += path[at]
-  }
-  return clean
-}
 
 // Words of a path, split at separators, case changes and digits: OAuth2Callback is oauth, callback.
 function wordsOf(path: string): string[] {
@@ -92,28 +78,18 @@ function wordsOf(path: string): string[] {
 export function pathStops(path: string): AskBefore[] {
   const segments = path.split('/')
   const name = segments.pop() ?? ''
-  const clean = withoutControls(path)
-  const cleanSegments = clean === path ? segments : clean.split('/')
-  const cleanName = clean === path ? name : (cleanSegments.pop() ?? '')
-  const words = clean === path ? wordsOf(path) : [...wordsOf(path), ...wordsOf(clean)]
+  const words = wordsOf(path)
   const has = (set: ReadonlySet<string>): boolean => words.some((word) => set.has(word))
-  const hasDatabaseFolder = (folders: readonly string[]): boolean =>
-    folders.some((folder) => DATABASE_FOLDERS.has(folder.toLowerCase()))
   const found: Record<AskBefore, boolean> = {
     'deleting-data': false,
     // A folder of migrations holds database changes; a file merely named after one need not.
     'database-changes':
-      hasDatabaseFolder(segments) ||
-      hasDatabaseFolder(cleanSegments) ||
+      segments.some((folder) => DATABASE_FOLDERS.has(folder.toLowerCase())) ||
       name === 'schema.prisma' ||
-      cleanName === 'schema.prisma' ||
-      name.toLowerCase().endsWith('.sql') ||
-      cleanName.toLowerCase().endsWith('.sql'),
+      name.toLowerCase().endsWith('.sql'),
     payments: has(PAYMENT_WORDS),
     access: has(ACCESS_WORDS),
-    secrets:
-      (SECRET_FILE.test(name) || SECRET_FILE.test(cleanName)) &&
-      !(cleanName === name && SECRET_SAMPLE.test(name))
+    secrets: SECRET_FILE.test(name) && !SECRET_SAMPLE.test(name)
   }
   return ASK_BEFORE.filter((reason) => found[reason])
 }
@@ -202,14 +178,10 @@ export function changeStops(
   asks: readonly AskBefore[]
 ): StopMatch[] {
   const matches = files.flatMap(({ path, added }) => {
-    const clean = withoutControls(path)
     const reasons = new Set(pathStops(path))
-    const deletes =
-      path.toLowerCase().endsWith('.sql') || clean.toLowerCase().endsWith('.sql')
-        ? SQL_DELETES_ANY_CASE
-        : SQL_DELETES
+    const deletes = path.toLowerCase().endsWith('.sql') ? SQL_DELETES_ANY_CASE : SQL_DELETES
     if (added.some((line) => deletes.test(line))) reasons.add('deleting-data')
-    if (SCRIPT_FILE.test(path) || SCRIPT_FILE.test(clean))
+    if (SCRIPT_FILE.test(path))
       for (const line of added)
         if (!line.trim().startsWith('#'))
           for (const reason of commandStops(line)) reasons.add(reason)
@@ -251,52 +223,16 @@ export function parseDiff(diff: string): ChangedFile[] {
   return files
 }
 
-// Git C-quotes control bytes, quotes and backslashes (and UTF-8 when core.quotePath is on).
-function unquoteGitPath(body: string): string {
-  const bytes: number[] = []
-  let literalStart = 0
-  const flush = (end: number): void => {
-    if (end > literalStart) bytes.push(...UTF8_ENCODER.encode(body.slice(literalStart, end)))
-  }
-  for (let at = 0; at < body.length; at++) {
-    if (body[at] !== '\\' || at + 1 >= body.length) continue
-    const next = body[at + 1]
-    const escaped = GIT_ESCAPES.get(next)
-    if (escaped !== undefined) {
-      flush(at)
-      bytes.push(escaped)
-      at++
-      literalStart = at + 1
-      continue
-    }
-    const octal = body.slice(at + 1).match(/^[0-7]+/)?.[0]
-    if (octal) {
-      const take = octal.slice(0, 3)
-      const value = parseInt(take, 8)
-      if (value <= 0xff && (take.length === 3 || octal.length < 3)) {
-        flush(at)
-        bytes.push(value)
-        at += take.length
-        literalStart = at + 1
-      } else {
-        // Leave an out-of-range octal run (e.g. \400) intact instead of mis-decoding its prefix.
-        at += take.length
-      }
-    } else {
-      // Skip the escaped character so an unknown escape (e.g. \z) keeps its backslash.
-      at++
-    }
-  }
-  flush(body.length)
-  return UTF8_DECODER.decode(new Uint8Array(bytes))
-}
-
-// Git appends a tab after a name with a space; quoted names keep literal tabs escaped inside.
+// Git ends a name that has a space with a tab, and C-quotes one with control chars, " or \.
 function pathOf(name: string): string {
   const written = name.replace(/\t$/, '')
   const plain =
     written.length >= 2 && written.startsWith('"') && written.endsWith('"')
-      ? unquoteGitPath(written.slice(1, -1))
+      ? written
+          .slice(1, -1)
+          .replace(/\\([0-3][0-7]{2}|[abtnvfr"\\])/g, (_, code: string) =>
+            code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (GIT_ESCAPES[code] ?? code)
+          )
       : written
   return plain.slice(2)
 }
