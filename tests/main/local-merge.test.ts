@@ -20,6 +20,7 @@ import {
   type LocalMergeDeps
 } from '../../src/main/finish/local-merge'
 import { KeyedQueue } from '../../src/main/keyed-queue'
+import { pullIdleBranches } from '../../src/main/finish/idle-pull'
 import * as localMergeGit from '../../src/main/orchestrator/local-merge'
 import { defaultState, parseState } from '../../src/main/store'
 import { byId } from '../../src/shared/by-id'
@@ -246,6 +247,57 @@ describe('a session with a commit the local folder lacks', () => {
     expect(await bar()).toEqual({ kind: 'merged' })
   })
 
+  it('keeps the original task’s work through an idle pull and its next merge', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    await pullIdleBranches(d, d.report, () => false)
+    expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(merged)
+
+    await undoLocalMerge(d, 't')
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md')
+    const taskTip = await runGit(env, worktree, 'rev-parse', 'HEAD')
+    await pullIdleBranches(d, d.report, () => false)
+    expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(taskTip)
+    expect(await readFile(join(worktree, 'hello.txt'), 'utf8')).toBe('hello\n')
+
+    await commit(worktree, 'fix.txt', 'fix\n')
+    await mergeIntoLocal(d, 's', false)
+    expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
+    expect(await readFile(join(repo, 'fix.txt'), 'utf8')).toBe('fix\n')
+  })
+
+  it('makes the previous merge available for Undo after reverting a later merge', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const laterWorktree = join(root, 'later-worktree')
+    await runGit(env, repo, 'worktree', 'add', '-q', '-b', 'moly/later', laterWorktree, 'main')
+    state.tasks.push(
+      taskOf('later', { branch: 'moly/later', worktreePath: laterWorktree, baseRef: 'main' })
+    )
+    state.sessions.push(sessionOf('later-session', { taskId: 'later' }))
+    await commit(laterWorktree, 'later.txt', 'later\n')
+    await mergeIntoLocal(d, 'later-session', false)
+    await runGit(env, repo, 'branch', 'after-later', 'main')
+    await pullIdleBranches(d, d.report, () => false)
+    expect(await readFile(join(worktree, 'later.txt'), 'utf8')).toBe('later\n')
+
+    await undoLocalMerge(d, 'later')
+    const firstUndo = await head()
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md\nhello.txt')
+    const restored = parseState(JSON.stringify(state))
+    if (!restored) throw new Error('State did not restore')
+    state = restored
+    expect(await bar()).toEqual({ kind: 'merged' })
+
+    await undoLocalMerge(d, 't')
+    expect(await runGit(env, repo, 'show', '-s', '--format=%P', 'main')).toBe(firstUndo)
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md')
+    expect(await readFile(join(worktree, 'hello.txt'), 'utf8')).toBe('hello\n')
+    expect(await readFile(join(laterWorktree, 'later.txt'), 'utf8')).toBe('later\n')
+
+    await mergeIntoLocal(d, 's', false)
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md\nhello.txt')
+  })
+
   it('reports an aborted revert and keeps Undo available', async () => {
     await mergeIntoLocal(d, 's', false)
     const merged = await head()
@@ -264,6 +316,22 @@ describe('a session with a commit the local folder lacks', () => {
     )
     expect(await head()).toBe(merged)
     expect(state.tasks[0].localMerge?.merge).toEqual(record)
+    expect(await bar()).toEqual({ kind: 'merged' })
+  })
+
+  it('restores the target when the task worktree cannot merge the Undo commit', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    const taskTip = await runGit(env, worktree, 'rev-parse', 'HEAD')
+    await runGit(env, repo, 'branch', 'moly/later', 'main')
+    await writeFile(join(worktree, 'staged.txt'), 'keep me\n')
+    await runGit(env, worktree, 'add', 'staged.txt')
+
+    await expect(undoLocalMerge(d, 't')).rejects.toThrow('Could not take the merge out of main')
+    expect(await head()).toBe(merged)
+    expect(await runGit(env, repo, 'status', '--porcelain')).toBe('')
+    expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(taskTip)
+    expect(await runGit(env, worktree, 'status', '--porcelain')).toBe('A  staged.txt')
     expect(await bar()).toEqual({ kind: 'merged' })
   })
 
