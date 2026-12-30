@@ -162,13 +162,22 @@ function looksLikePath(word: string): boolean {
 interface PatternFlags {
   pattern: readonly string[]
   file: readonly string[]
+  value: readonly string[]
 }
 
 const PATTERN_FLAGS: Partial<Record<string, PatternFlags>> = {
-  grep: { pattern: ['-e', '--regexp'], file: ['-f', '--file'] },
-  rg: { pattern: ['-e', '--regexp'], file: ['-f', '--file'] },
-  sed: { pattern: ['-e', '--expression'], file: ['-f', '--file'] },
-  awk: { pattern: [], file: ['-f', '--file'] }
+  grep: {
+    pattern: ['-e', '--regexp'],
+    file: ['-f', '--file'],
+    value: ['A', 'B', 'C', 'd', 'D', 'm']
+  },
+  rg: {
+    pattern: ['-e', '--regexp'],
+    file: ['-f', '--file'],
+    value: ['A', 'B', 'C', 'E', 'g', 'j', 'M', 'm', 'r', 't', 'T']
+  },
+  sed: { pattern: ['-e', '--expression'], file: ['-f', '--file'], value: ['i', 'I', 'l'] },
+  awk: { pattern: [], file: ['-f', '--file'], value: ['F', 'v'] }
 }
 
 function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags): string[] {
@@ -222,6 +231,7 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
             handled = true
             break
           }
+          if (spec.value.includes(ch)) break
         }
       }
       if (!handled) {
