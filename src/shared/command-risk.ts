@@ -159,23 +159,92 @@ function looksLikePath(word: string): boolean {
   return /^[/~$]/.test(word) || word.split('/').includes('..')
 }
 
+interface PatternFlags {
+  pattern: readonly string[]
+  file: readonly string[]
+}
+
+const PATTERN_FLAGS: Partial<Record<string, PatternFlags>> = {
+  grep: { pattern: ['-e', '--regexp'], file: ['-f', '--file'] },
+  rg: { pattern: ['-e', '--regexp'], file: ['-f', '--file'] },
+  sed: { pattern: ['-e', '--expression'], file: ['-f', '--file'] },
+  awk: { pattern: [], file: ['-f', '--file'] }
+}
+
+function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags): string[] {
+  const paths: string[] = []
+  let inFlags = true
+  let patternGiven = false
+  let pending: 'pattern' | 'file' | null = null
+  let positional = 0
+  for (const arg of args) {
+    if (pending) {
+      if (pending === 'file') paths.push(arg)
+      pending = null
+      continue
+    }
+    if (inFlags && arg === '--') {
+      inFlags = false
+      continue
+    }
+    if (inFlags && arg.startsWith('--')) {
+      const eq = arg.indexOf('=')
+      const name = eq === -1 ? arg : arg.slice(0, eq)
+      const value = eq === -1 ? null : arg.slice(eq + 1)
+      if (spec?.pattern.includes(name)) {
+        patternGiven = true
+        if (value === null) pending = 'pattern'
+      } else if (spec?.file.includes(name)) {
+        patternGiven = true
+        if (value !== null) paths.push(value)
+        else pending = 'file'
+      } else if (value !== null) {
+        paths.push(value)
+      }
+      continue
+    }
+    if (inFlags && arg.startsWith('-') && arg.length > 1) {
+      let handled = false
+      if (spec) {
+        for (let i = 1; i < arg.length; i++) {
+          const ch = arg[i]
+          if (ch === 'e' && spec.pattern.includes('-e')) {
+            patternGiven = true
+            if (i === arg.length - 1) pending = 'pattern'
+            handled = true
+            break
+          }
+          if (ch === 'f' && spec.file.includes('-f')) {
+            patternGiven = true
+            const rest = arg.slice(i + 1)
+            if (rest.length > 0) paths.push(rest.startsWith('=') ? rest.slice(1) : rest)
+            else pending = 'file'
+            handled = true
+            break
+          }
+        }
+      }
+      if (!handled) {
+        const eq = arg.indexOf('=')
+        if (eq !== -1) paths.push(arg.slice(eq + 1))
+      }
+      continue
+    }
+    positional++
+    if (!(skipFirst && !patternGiven && positional === 1)) paths.push(arg)
+  }
+  return paths
+}
+
 function reachesOutside(
+  program: string,
   args: string[],
   writes: string[],
-  worktree: string,
-  skipFirst: boolean
+  worktree: string
 ): boolean {
-  let positional = 0
-  return [
-    ...args.filter((arg) => {
-      if (arg.startsWith('-')) return arg.includes('=')
-      positional++
-      return !(skipFirst && positional === 1)
-    }),
-    ...writes
-  ]
-    .map((word) => (word.startsWith('-') ? word.slice(word.indexOf('=') + 1) : word))
-    .some((word) => looksLikePath(word) && !isInside(word, worktree))
+  const skipFirst = PATTERN_FIRST.has(program)
+  const paths = [...candidatePaths(args, skipFirst, PATTERN_FLAGS[program]), ...writes]
+  return paths.some((word) => looksLikePath(word) && !isInside(word, worktree))
 }
 
 // Script names are matched whole, so a "test-and-deploy" or a "build:publish" is not taken for a test
@@ -345,7 +414,7 @@ function simpleRisk({ words, writes }: SimpleCommand, worktree: string): Risk {
   const [path, ...args] = rest
   const program = path?.split('/').pop() ?? ''
   const own = program ? programRisk(program, args) : safe('reads')
-  const away = reachesOutside(args, writes, worktree, PATTERN_FIRST.has(program))
+  const away = reachesOutside(program, args, writes, worktree)
   if (own.level === 'outside') return away ? outside(...own.reasons, 'elsewhere') : own
   if (away) return outside('elsewhere')
   return writes.some((target) => !NULL_DEVICES.has(target)) && own.level === 'safe' ? LOCAL : own
