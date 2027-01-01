@@ -7,6 +7,7 @@ import { LevelScene, LevelTurf } from './LevelScene'
 import { LiftCabin, LiftDial } from './LiftScene'
 import { PaperFront, PaperMasthead, PaperMoly } from './PaperScene'
 import { ParcelScene } from './ParcelScene'
+import { RocketCrew, RocketSky } from './RocketScene'
 
 export interface SceneProps {
   item: MolyItem
@@ -46,6 +47,12 @@ export const SCENES: Record<UpdateScene, SceneArt> = {
     Behind: PaperMoly,
     Strip: PaperMasthead,
     Over: PaperFront
+  },
+  rocket: {
+    updating: 'hopeful',
+    hover: { go: 'hopeful', later: 'sad' },
+    Strip: RocketSky,
+    Over: RocketCrew
   },
   level: {
     updating: 'hopeful',

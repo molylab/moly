@@ -5,10 +5,9 @@
   --snore-x: 36px;
   --snore-y: 52px;
 }
-/* The app icon's colours, the same in every theme. */
 .update-lift .update-strip {
   height: 128px;
-  background: linear-gradient(105deg, #061f54 0%, #0b3f8f 45%, #3b63d6 74%, #8a63e6 100%);
+  background: var(--night-sky);
 }
 .update-lift .update-strip::after {
   content: '';

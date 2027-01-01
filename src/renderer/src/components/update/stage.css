@@ -1,6 +1,11 @@
 /* Moly's scene around the update card. A pose that has to last is the element's own style: reduced
    motion removes every animation. --art-above is how far a scene's art stands above the card.
    An entrance needs :not(.is-played), so a state shown again starts at rest. */
+
+/* The app icon's colours, the same in every theme. */
+.update-card {
+  --night-sky: linear-gradient(105deg, #061f54 0%, #0b3f8f 45%, #3b63d6 74%, #8a63e6 100%);
+}
 .update-card.is-installed.is-played .moly-art.is-joy :is(.moly-art-ear-left, .moly-art-ear-right) {
   animation: none;
 }
