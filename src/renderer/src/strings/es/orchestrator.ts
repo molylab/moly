@@ -13,6 +13,15 @@ export const orchestrator: Pick<Translation<'es'>, KeysOf<'orchestrator'>> = {
         'No se pudieron traer los cambios nuevos de {target} a {branch}: {reason}. No se fusionó nada en la carpeta local.'
     },
     undo: {
+      wrongTaskBranch:
+        'El árbol de trabajo de la tarea está en otra rama o tiene HEAD separado. Cambia a {branch} y vuelve a intentar deshacer.',
+      mergeOpen:
+        'Termina o cancela la fusión en el árbol de trabajo de la tarea y vuelve a intentar deshacer.',
+      staged:
+        'Confirma o guarda en el stash los cambios preparados en el árbol de trabajo de la tarea y vuelve a intentar deshacer.',
+      sharedWork:
+        'La rama {branch} de otra tarea comparte cambios de esta fusión. Deshacer podría eliminar los cambios de esa tarea.',
+      revertConflict: 'Deshacer entra en conflicto con cambios en la carpeta local.',
       none: 'Moly no ha fusionado este trabajo en la carpeta local, así que no hay nada que deshacer.',
       moved:
         '{target} cambió después de la fusión, así que Moly no puede quitarla. No se cambió nada.',

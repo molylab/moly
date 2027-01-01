@@ -21,7 +21,7 @@ import {
 } from '../../src/main/finish/local-merge'
 import { KeyedQueue } from '../../src/main/keyed-queue'
 import { pullIdleBranches } from '../../src/main/finish/idle-pull'
-import * as localMergeGit from '../../src/main/orchestrator/local-merge'
+import * as gitCommands from '../../src/main/git'
 import { defaultState, parseState } from '../../src/main/store'
 import { byId } from '../../src/shared/by-id'
 import { newOrchestrator } from '../../src/shared/orchestrator/state'
@@ -58,6 +58,15 @@ async function commit(cwd: string, file: string, text: string): Promise<string> 
   await runGit(env, cwd, 'add', file)
   await runGit(env, cwd, 'commit', '-qm', `Write ${file}`)
   return runGit(env, cwd, 'rev-parse', 'HEAD')
+}
+
+async function addTask(id: string): Promise<string> {
+  const path = join(root, `${id}-worktree`)
+  const branch = `moly/${id}`
+  await runGit(env, repo, 'worktree', 'add', '-q', '-b', branch, path, 'main')
+  state.tasks.push(taskOf(id, { branch, worktreePath: path, baseRef: 'main' }))
+  state.sessions.push(sessionOf(`${id}-session`, { taskId: id }))
+  return path
 }
 
 const head = (): Promise<string> => runGit(env, repo, 'rev-parse', 'main')
@@ -211,12 +220,7 @@ describe('a session with a commit the local folder lacks', () => {
     async (timing) => {
       await mergeIntoLocal(d, 's', false)
       const merged = await head()
-      const laterWorktree = join(root, 'later-worktree')
-      await runGit(env, repo, 'worktree', 'add', '-q', '-b', 'moly/later', laterWorktree, 'main')
-      state.tasks.push(
-        taskOf('later', { branch: 'moly/later', worktreePath: laterWorktree, baseRef: 'main' })
-      )
-      state.sessions.push(sessionOf('later-session', { taskId: 'later' }))
+      const laterWorktree = await addTask('later')
       if (timing === 'before') await commit(laterWorktree, 'later.txt', 'later\n')
 
       await undoLocalMerge(d, 't')
@@ -250,6 +254,7 @@ describe('a session with a commit the local folder lacks', () => {
   it('keeps the original task’s work through an idle pull and its next merge', async () => {
     await mergeIntoLocal(d, 's', false)
     const merged = await head()
+    await addTask('later')
     await pullIdleBranches(d, d.report, () => false)
     expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(merged)
 
@@ -268,12 +273,7 @@ describe('a session with a commit the local folder lacks', () => {
 
   it('makes the previous merge available for Undo after reverting a later merge', async () => {
     await mergeIntoLocal(d, 's', false)
-    const laterWorktree = join(root, 'later-worktree')
-    await runGit(env, repo, 'worktree', 'add', '-q', '-b', 'moly/later', laterWorktree, 'main')
-    state.tasks.push(
-      taskOf('later', { branch: 'moly/later', worktreePath: laterWorktree, baseRef: 'main' })
-    )
-    state.sessions.push(sessionOf('later-session', { taskId: 'later' }))
+    const laterWorktree = await addTask('later')
     await commit(laterWorktree, 'later.txt', 'later\n')
     await mergeIntoLocal(d, 'later-session', false)
     await runGit(env, repo, 'branch', 'after-later', 'main')
@@ -298,28 +298,65 @@ describe('a session with a commit the local folder lacks', () => {
     expect(await runGit(env, repo, 'ls-files')).toBe('README.md\nhello.txt')
   })
 
-  it('reports an aborted revert and keeps Undo available', async () => {
+  it('preserves another task’s changes when an undone task was reset before its next merge', async () => {
+    const earlier = await addTask('earlier')
+    await commit(earlier, 'earlier.txt', 'earlier\n')
+    await mergeIntoLocal(d, 'earlier-session', false)
     await mergeIntoLocal(d, 's', false)
-    const merged = await head()
-    const record = state.tasks[0].localMerge?.merge
-    await runGit(env, repo, 'branch', 'moly/later', 'main')
-    const takeOut = vi.spyOn(localMergeGit, 'takeOut').mockResolvedValueOnce(false)
 
-    await expect(undoLocalMerge(d, 't')).rejects.toThrow(
-      t('localMerge.undo.failed', { target: 'main', reason: t('errors.gitFailed') })
-    )
-    expect(takeOut).toHaveBeenCalledWith(
-      repo,
-      expect.objectContaining({ commit: merged }),
-      'revert',
-      env
-    )
-    expect(await head()).toBe(merged)
-    expect(state.tasks[0].localMerge?.merge).toEqual(record)
-    expect(await bar()).toEqual({ kind: 'merged' })
+    await runGit(env, worktree, 'reset', '--hard', 'HEAD~1')
+    expect(await runGit(env, worktree, 'ls-files')).toBe('README.md\nhello.txt')
+    await addTask('later')
+    await undoLocalMerge(d, 't')
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md\nearlier.txt')
+
+    await commit(worktree, 'fix.txt', 'fix\n')
+    await mergeIntoLocal(d, 's', false)
+    await pullIdleBranches(d, d.report, () => false)
+    expect(await readFile(join(earlier, 'earlier.txt'), 'utf8')).toBe('earlier\n')
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md\nearlier.txt\nfix.txt\nhello.txt')
   })
 
-  it('restores the target when the task worktree cannot merge the Undo commit', async () => {
+  it('protects the task before moving the target and can retry if that move fails', async () => {
+    await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    await addTask('later')
+    const record = state.tasks[0].localMerge?.merge
+    const originalTaskTip = await runGit(env, worktree, 'rev-parse', 'HEAD')
+    const realGit = gitCommands.git
+    const targetLock = join(repo, '.git', 'refs', 'heads', 'main.lock')
+    const git = vi
+      .spyOn(gitCommands, 'git')
+      .mockImplementation(async (cwd, args, gitEnv, signal) => {
+        if (cwd === repo && args[0] === 'merge' && args.includes('--ff-only')) {
+          const undoCommit = args[args.length - 1]
+          expect(await head()).toBe(merged)
+          expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
+          expect(await readFile(join(worktree, 'hello.txt'), 'utf8')).toBe('hello\n')
+          expect(await runGit(env, worktree, 'rev-parse', 'HEAD^2')).toBe(undoCommit)
+          expect(await runGit(env, repo, 'ls-tree', '--name-only', undoCommit)).toBe('README.md')
+          await writeFile(targetLock, '', { flag: 'wx' })
+        }
+        return realGit(cwd, args, gitEnv, signal)
+      })
+
+    await expect(undoLocalMerge(d, 't')).rejects.toThrow('Could not take the merge out of main')
+    git.mockRestore()
+    expect(await head()).toBe(merged)
+    expect(await runGit(env, repo, 'status', '--porcelain')).toBe('')
+    expect(await readFile(join(repo, 'hello.txt'), 'utf8')).toBe('hello\n')
+    expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(originalTaskTip)
+    expect(state.tasks[0].localMerge?.merge).toEqual(record)
+    expect(await bar()).toEqual({ kind: 'merged' })
+    await rm(targetLock)
+    await pullIdleBranches(d, d.report, () => false)
+    expect(await readFile(join(worktree, 'hello.txt'), 'utf8')).toBe('hello\n')
+    await undoLocalMerge(d, 't')
+    expect(await runGit(env, repo, 'ls-files')).toBe('README.md')
+    expect(await readFile(join(worktree, 'hello.txt'), 'utf8')).toBe('hello\n')
+  })
+
+  it('leaves staged changes intact when refusing to undo', async () => {
     await mergeIntoLocal(d, 's', false)
     const merged = await head()
     const taskTip = await runGit(env, worktree, 'rev-parse', 'HEAD')
@@ -327,13 +364,70 @@ describe('a session with a commit the local folder lacks', () => {
     await writeFile(join(worktree, 'staged.txt'), 'keep me\n')
     await runGit(env, worktree, 'add', 'staged.txt')
 
-    await expect(undoLocalMerge(d, 't')).rejects.toThrow('Could not take the merge out of main')
+    await expect(undoLocalMerge(d, 't')).rejects.toThrow(t('localMerge.undo.staged'))
     expect(await head()).toBe(merged)
     expect(await runGit(env, repo, 'status', '--porcelain')).toBe('')
     expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(taskTip)
     expect(await runGit(env, worktree, 'status', '--porcelain')).toBe('A  staged.txt')
     expect(await bar()).toEqual({ kind: 'merged' })
   })
+
+  it('restores the target when only the task’s own branch has pulled the merge', async () => {
+    const before = await head()
+    await mergeIntoLocal(d, 's', false)
+    const merged = await head()
+    await pullIdleBranches(d, d.report, () => false)
+    expect(await runGit(env, worktree, 'rev-parse', 'HEAD')).toBe(merged)
+
+    await undoLocalMerge(d, 't')
+    expect(await head()).toBe(before)
+    expect(await readFile(join(worktree, 'hello.txt'), 'utf8')).toBe('hello\n')
+  })
+
+  it.each(['other branch', 'detached HEAD'])(
+    'asks the user to switch back when the worktree is on %s',
+    async (checkout) => {
+      await mergeIntoLocal(d, 's', false)
+      const merged = await head()
+      await runGit(
+        env,
+        worktree,
+        'switch',
+        ...(checkout === 'other branch' ? ['-c', 'other'] : ['--detach'])
+      )
+
+      await expect(undoLocalMerge(d, 't')).rejects.toThrow(
+        t('localMerge.undo.wrongTaskBranch', { branch: 'moly/t' })
+      )
+      expect(await head()).toBe(merged)
+      await runGit(env, worktree, 'switch', 'moly/t')
+      expect(await bar()).toEqual({ kind: 'merged' })
+    }
+  )
+
+  it.each(['before', 'after'])(
+    'refuses to revert another task’s manually merged work %s its idle pull',
+    async (timing) => {
+      const other = await addTask('other')
+      await commit(other, 'other.txt', 'other\n')
+      await runGit(env, worktree, 'merge', '--no-edit', 'moly/other')
+      await mergeIntoLocal(d, 's', false)
+      const merged = await head()
+      await commit(other, 'more.txt', 'more\n')
+      await addTask('later')
+      if (timing === 'after') {
+        await pullIdleBranches(d, d.report, () => false)
+        await runGit(env, other, 'merge-base', '--is-ancestor', merged, 'HEAD')
+      }
+
+      await expect(undoLocalMerge(d, 't')).rejects.toThrow(
+        t('localMerge.undo.sharedWork', { branch: 'moly/other' })
+      )
+      expect(await head()).toBe(merged)
+      await pullIdleBranches(d, d.report, () => false)
+      expect(await readFile(join(other, 'other.txt'), 'utf8')).toBe('other\n')
+    }
+  )
 
   it('shows the folder on another branch or none in the bar until it is back on its own', async () => {
     await runGit(env, repo, 'switch', '-q', '-c', 'other')

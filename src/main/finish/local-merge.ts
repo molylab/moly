@@ -53,6 +53,7 @@ import {
 import { porcelainPaths } from '../../shared/git-paths'
 import { splitLines } from '../../shared/lines'
 import {
+  createUndoCommit,
   gitPathExists,
   isAncestor,
   mergeIntoFolder,
@@ -60,7 +61,9 @@ import {
   readUndoFacts,
   takeOut,
   uncommittedPaths,
-  updateFrom
+  undoStoppedMerge,
+  updateFrom,
+  publishUndoCommit
 } from '../orchestrator/local-merge'
 import type { Orchestrators } from '../orchestrator/orchestrators'
 import type { KeyedQueue } from '../keyed-queue'
@@ -340,13 +343,25 @@ async function undoMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
     if (refusal) throw new Error(refusal)
     if (tipBeforeUndos(d.store.get(), local, facts.targetTip) !== merge.commit)
       throw new Error(t('localMerge.undo.moved', { target }))
+    const worktreeBranch = await git(
+      task.worktreePath,
+      ['rev-parse', '--symbolic-full-name', 'HEAD'],
+      env
+    )
+    if (worktreeBranch.trim() !== `refs/heads/${task.branch}`)
+      throw new Error(t('localMerge.undo.wrongTaskBranch', { branch: task.branch }))
     let reverted: { commit: string; taskTip: string } | undefined
     try {
       const branchesWithMerge = await listBranches(repoPath, env, merge.commit)
-      if (facts.targetTip !== merge.commit || branchesWithMerge.some((branch) => branch !== target))
+      if (
+        facts.targetTip !== merge.commit ||
+        branchesWithMerge.some((branch) => branch !== target && branch !== task.branch)
+      ) {
+        await refuseSharedWork(d.store.get(), local, taskMerge)
         reverted = await revertLocalMerge(local, taskMerge, facts.targetTip)
-      else if (!(await takeOut(repoPath, taskMerge, 'restore', env)))
+      } else if (!(await takeOut(repoPath, taskMerge, 'restore', env))) {
         throw new Error(t('errors.gitFailed'))
+      }
     } catch (error) {
       throw new Error(t('localMerge.undo.failed', { target, reason: gitFailureReason(error) }), {
         cause: error
@@ -365,40 +380,102 @@ async function undoMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
   }
 }
 
+// A branch whose work was merged by hand may lose its own files when it takes in the revert.
+async function refuseSharedWork(
+  state: AppState,
+  { task, repoPath, target, env }: LocalTask,
+  merge: TaskMerge
+): Promise<void> {
+  for (const other of state.tasks) {
+    if (
+      other.projectId !== task.projectId ||
+      other.branch === task.branch ||
+      defaultBranchOf(other.baseRef) !== target ||
+      !existsSync(other.worktreePath)
+    )
+      continue
+    const tip = await otherTaskTipBeforeMerge(repoPath, other, merge.commit, env)
+    if (tip === '') continue
+    const bases = await git(repoPath, ['merge-base', '--all', merge.tip, tip], env).catch(
+      (error) => {
+        if (exitedWith(error, 1)) return ''
+        throw error
+      }
+    )
+    for (const base of splitLines(bases).filter(Boolean)) {
+      if (!(await isAncestor(repoPath, base, merge.before, env)))
+        throw new Error(t('localMerge.undo.sharedWork', { branch: other.branch }))
+    }
+  }
+}
+
+async function otherTaskTipBeforeMerge(
+  repoPath: string,
+  task: Task,
+  merge: string,
+  env: NodeJS.ProcessEnv
+): Promise<string> {
+  const tip = await branchTip(repoPath, task.branch, env)
+  if (tip === '' || !(await isAncestor(repoPath, merge, tip, env))) return tip
+  if (task.baseCommit && (await isAncestor(repoPath, merge, task.baseCommit, env))) return ''
+  // An earlier idle pull may already have brought the merge into this branch.
+  const reflog = await git(
+    repoPath,
+    ['reflog', 'show', '--format=%H', `refs/heads/${task.branch}`],
+    env
+  )
+  for (const older of new Set(splitLines(reflog).filter(Boolean))) {
+    if (
+      older !== tip &&
+      !(await isAncestor(repoPath, merge, older, env)) &&
+      (await isAncestor(repoPath, older, tip, env))
+    )
+      return older
+  }
+  return ''
+}
+
 async function revertLocalMerge(
   { task, repoPath, env }: LocalTask,
   merge: TaskMerge,
   targetTip: string
 ): Promise<{ commit: string; taskTip: string }> {
   const cwd = task.worktreePath
-  const branch = (await git(cwd, ['symbolic-ref', 'HEAD'], env)).trim()
-  if (branch !== `refs/heads/${task.branch}`) throw new Error(t('errors.gitFailed'))
-  const taskTip = (await git(cwd, ['rev-parse', 'HEAD'], env)).trim()
-  if (!(await takeOut(repoPath, merge, 'revert', env))) throw new Error(t('errors.gitFailed'))
-  const commit = await branchTip(repoPath, merge.target, env)
-  let synced = false
+  if (await gitPathExists(cwd, 'MERGE_HEAD', env)) throw new Error(t('localMerge.undo.mergeOpen'))
+  if ((await git(cwd, ['diff', '--cached', '--name-only'], env)).trim())
+    throw new Error(t('localMerge.undo.staged'))
+  const originalTip = (await git(cwd, ['rev-parse', 'HEAD'], env)).trim()
+  const commit = await createUndoCommit(repoPath, merge, targetTip, env)
+  let taskTip = originalTip
   try {
-    // Apply earlier Undos normally before preserving this task's own changes.
-    if (targetTip !== merge.commit) {
-      const update = await updateFrom(cwd, targetTip, env)
-      if (update.kind !== 'updated') throw new Error(t('errors.gitFailed'))
-      synced = true
-    }
-    await git(cwd, ['merge', '--no-ff', '--no-edit', '-s', 'ours', commit], env)
-  } catch (error) {
+    // Only the undo commit is taken without its changes. The task needs everything before it.
+    const update = await updateFrom(cwd, targetTip, env, [
+      '--no-autostash',
+      '--no-overwrite-ignore'
+    ])
+    if (update.kind !== 'updated') throw new Error(t('errors.gitFailed'))
+    taskTip = (await git(cwd, ['rev-parse', 'HEAD'], env)).trim()
     try {
-      if (synced) await git(cwd, ['reset', '--keep', taskTip], env)
-    } finally {
-      const current = (await git(repoPath, ['symbolic-ref', 'HEAD'], env)).trim()
+      await git(cwd, ['merge', '--no-ff', '--no-edit', '--no-autostash', '-s', 'ours', commit], env)
+    } catch (error) {
+      await undoStoppedMerge(cwd, env)
+      throw error
+    }
+    taskTip = (await git(cwd, ['rev-parse', 'HEAD'], env)).trim()
+
+    await publishUndoCommit(repoPath, merge.target, targetTip, commit, env)
+  } catch (error) {
+    if (taskTip !== originalTip) {
+      const branch = (await git(cwd, ['rev-parse', '--symbolic-full-name', 'HEAD'], env)).trim()
       if (
-        current === `refs/heads/${merge.target}` &&
-        (await branchTip(repoPath, merge.target, env)) === commit
+        branch === `refs/heads/${task.branch}` &&
+        (await branchTip(repoPath, task.branch, env)) === taskTip
       )
-        await git(repoPath, ['reset', '--keep', targetTip], env)
+        await git(cwd, ['reset', '--keep', originalTip], env)
     }
     throw error
   }
-  return { commit, taskTip: (await git(cwd, ['rev-parse', 'HEAD'], env)).trim() }
+  return { commit, taskTip }
 }
 
 export function hideLocalMerge(d: LocalMergeDeps, taskId: string): Promise<void> {
