@@ -80,18 +80,18 @@ it('a live helper with an open permission request shows as waiting, a task with 
   expect(backgroundRow(helper, now, waiting).glyph).toBe('waiting')
   expect(backgroundRow(item({ id: 'child:1' }), now, waiting).glyph).toBe('running')
   expect(backgroundSummary([helper, item()], waiting, [])).toEqual({
-    glyph: 'waiting',
+    waiting: true,
     parts: ['1 waiting for you', '1 task running']
   })
   expect(backgroundSummary([helper], waiting, [])).toEqual({
-    glyph: 'waiting',
+    waiting: true,
     parts: ['1 waiting for you']
   })
 })
 
 it('the summary counts only live work', () => {
   expect(backgroundSummary([item(), item({ state: 'paused' })], none, [])).toEqual({
-    glyph: 'running',
+    waiting: false,
     parts: ['2 tasks running']
   })
   const finished = {
@@ -100,11 +100,11 @@ it('the summary counts only live work', () => {
     needsYou: false
   }
   expect(backgroundSummary([item()], none, [finished])).toEqual({
-    glyph: 'running',
+    waiting: false,
     parts: ['1 task running']
   })
   expect(backgroundSummary([], none, [finished])).toEqual({
-    glyph: 'idle',
+    waiting: false,
     parts: []
   })
 })
@@ -134,7 +134,7 @@ it('spawned rows show completion, compact tokens and stop only active sessions',
       { ...helper, needsYou: true },
       { ...helper, session: { ...session, status: 'idle' } }
     ])
-  ).toEqual({ glyph: 'waiting', parts: ['1 waiting for you', '1 session', '1 task running'] })
+  ).toEqual({ waiting: true, parts: ['1 waiting for you', '1 session', '1 task running'] })
 })
 
 it('a task opens when it has a command or output; a helper never does', () => {

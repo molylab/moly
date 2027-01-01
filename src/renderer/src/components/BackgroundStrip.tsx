@@ -1,7 +1,7 @@
 import { isActiveHelper, type SpawnedHelper } from '../background-count'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Layers } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
-import { sessionWorking, isStoppable, stoppedWork } from '../../../shared/background'
+import { sessionWorking, isStoppable } from '../../../shared/background'
 import type { BackgroundItem, PermissionRequest } from '../../../shared/types'
 import {
   backgroundRow,
@@ -39,61 +39,38 @@ export function BackgroundStrip({
   if (items.length + activeHelpers.length === 0) return null
   const waiting = new Set(requests.flatMap(({ helper }) => (helper ? [helper.id] : [])))
   const summary = backgroundSummary(items, waiting, activeHelpers)
-  const stoppableHelpers = activeHelpers.filter(({ session }) => sessionWorking(session))
-  const stoppableTasks = items.filter(isStoppable)
-  const canStopAll = stoppableHelpers.length + stoppableTasks.length > 0
-  const sessionIds = stoppableHelpers.map(({ session }) => session.id)
-  const taskIds = stoppableTasks.map(({ id }) => id)
-  const stop = (sessions: string[], tasks: string[]): void =>
-    run(window.moly.stopBackground(sessionId, sessions, tasks), sessionId)
   return (
     <section
       aria-label={t('background.label')}
       className="mb-1.5 overflow-hidden rounded-md border border-line"
     >
-      <div className="flex items-center">
-        <button
-          type="button"
-          className="flex h-[30px] min-w-0 flex-1 items-center gap-2 px-2.5 text-left text-xs text-fg-2 hover:bg-fill"
-          aria-expanded={open}
-          onClick={toggleBackground}
-        >
-          <StatusGlyph state={summary.glyph} />
-          <span className="min-w-0 truncate">
-            {summary.parts.map((part, index) => (
-              <Fragment key={part}>
-                {index > 0 && <span className="sep">{'·'}</span>}
-                {part}
-              </Fragment>
-            ))}
-          </span>
-          <ChevronDown className={`lucide ml-auto size-3.5 ${open ? 'rotate-180' : ''}`} />
-        </button>
-        {canStopAll && (
-          <button
-            type="button"
-            className="btn btn-ghost mr-1.5 shrink-0"
-            title={t('background.stopAllTitle', {
-              work: stoppedWork(
-                stoppableHelpers.map(({ session }) => session.name),
-                taskIds.length
-              )
-            })}
-            onClick={() => stop(sessionIds, taskIds)}
-          >
-            {t('background.stopAll')}
-          </button>
+      <button
+        type="button"
+        className="flex h-[30px] w-full items-center gap-2 px-2.5 text-left text-xs text-fg-2 hover:bg-fill"
+        aria-expanded={open}
+        onClick={toggleBackground}
+      >
+        {summary.waiting ? (
+          <StatusGlyph state="waiting" />
+        ) : (
+          <Layers aria-hidden className="lucide size-3.5" />
         )}
-      </div>
+        <span className="min-w-0 truncate">
+          {summary.parts.map((part, index) => (
+            <Fragment key={part}>
+              {index > 0 && <span className="sep">{'·'}</span>}
+              {part}
+            </Fragment>
+          ))}
+        </span>
+        <ChevronDown className={`lucide ml-auto size-3.5 ${open ? 'rotate-180' : ''}`} />
+      </button>
       {open && (
         <BackgroundRows
           helpers={activeHelpers}
           sessionId={sessionId}
           items={items}
           waiting={waiting}
-          sessionIds={sessionIds}
-          taskIds={taskIds}
-          onStop={stop}
         />
       )}
     </section>
@@ -105,21 +82,23 @@ function BackgroundRows({
   sessionId,
   items,
   waiting,
-  helpers,
-  sessionIds,
-  taskIds,
-  onStop
+  helpers
 }: {
   sessionId: string
   items: BackgroundItem[]
   waiting: ReadonlySet<string>
   helpers: SpawnedHelper[]
-  sessionIds: string[]
-  taskIds: string[]
-  onStop: (sessionIds: string[], taskIds: string[]) => void
 }): React.JSX.Element {
   const now = useNow(TICK_MS)
   const [opened, setOpened] = useState<string | null>(null)
+  const sessionIds = helpers
+    .filter(({ session }) => sessionWorking(session))
+    .map(({ session }) => session.id)
+  const taskIds = items.filter(isStoppable).map(({ id }) => id)
+  const onStop = (sessions: string[], tasks: string[]): void =>
+    run(window.moly.stopBackground(sessionId, sessions, tasks), sessionId)
+  // A running line has no shape, so a spinner in the chat means only that the agent is replying;
+  // its empty cell keeps the columns.
   return (
     <div
       className={
@@ -144,7 +123,9 @@ function BackgroundRows({
                 key={row.id}
                 className={`row grid h-8 ${ROW_COLUMNS} items-center gap-x-2 border-t border-line pr-1.5 pl-2.5 text-xs text-muted hover:bg-fill`}
               >
-                <StatusGlyph state={row.glyph} />
+                <span className="flex">
+                  {row.glyph !== 'running' && <StatusGlyph state={row.glyph} />}
+                </span>
                 <span className="flex min-w-0 items-center gap-2">
                   <b className="truncate font-medium text-fg">{row.name}</b>
                   <AgentLogo agent={row.agent} title={null} decorative />
@@ -202,7 +183,7 @@ function BackgroundRows({
                   className={`grid min-h-8 ${ROW_COLUMNS} items-start gap-x-2 pr-1.5 pl-2.5 text-xs text-muted hover:bg-fill`}
                 >
                   <span className="flex h-8 items-center">
-                    <StatusGlyph state={row.glyph} />
+                    {row.glyph !== 'running' && <StatusGlyph state={row.glyph} />}
                   </span>
                   <div className="min-w-0">
                     <div className="flex h-8 items-center">

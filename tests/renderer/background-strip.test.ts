@@ -41,7 +41,7 @@ it('shows live tasks and disappears when main drops the last one', async () => {
       items: [task]
     })
   )
-  expect(container.textContent).toBe('1 task runningStop all')
+  expect(container.textContent).toBe('1 task running')
   await click(get(container, 'button'))
   expect(container.textContent).toContain('Server')
   rerender(createElement(BackgroundStrip, { ...props, items: [] }))
@@ -87,7 +87,7 @@ it('lists only spawned sessions that run, queue or need you', async () => {
   helpers.push({ session: sessionOf('asking'), label: 'asking', needsYou: true })
   const props = { sessionId: 'parent', requests: [], items: [] }
   const { container, rerender } = render(createElement(BackgroundStrip, { ...props, helpers }))
-  expect(container.textContent).toBe('1 waiting for you·2 sessions runningStop all')
+  expect(container.textContent).toBe('1 waiting for you·2 sessions running')
   await click(get(container, 'button'))
   expect([...container.querySelectorAll('li b')].map((row) => row.textContent)).toEqual([
     'running',
@@ -128,7 +128,7 @@ it('a finished spawned session leaves the strip but stays in the sidebar and in 
       helpers: [{ session: child, label: 'Claude', needsYou: false }]
     })
   )
-  expect(view.container.textContent).toBe('1 session runningStop all')
+  expect(view.container.textContent).toBe('1 session running')
   const finished = { ...child, status: 'idle' as const }
   state.sessions = [parent, finished]
   view.rerender(
@@ -168,7 +168,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('stops every stoppable child and task from the collapsed strip without cancelling the parent', async () => {
+it('Stop sessions and Stop tasks cover only what can be stopped, without cancelling the parent', async () => {
   const stopBackground = vi.fn().mockResolvedValue(undefined)
   mockMoly({ stopBackground })
   const helpers: SpawnedHelper[] = (['running', 'queued', 'idle'] as const).map((status) => ({
@@ -185,13 +185,55 @@ it('stops every stoppable child and task from the collapsed strip without cancel
   ]
   const props = { sessionId: 'parent', requests: [], helpers, items }
   const { container, rerender } = render(createElement(BackgroundStrip, props))
-  await click(button(container, en.background.stopAll))
-  expect(stopBackground.mock.calls).toEqual([['parent', ['running', 'queued'], ['task', 'paused']]])
-  expect(get(container, 'button[aria-expanded]').getAttribute('aria-expanded')).toBe('false')
+  expect(container.querySelectorAll('button')).toHaveLength(1)
+  await click(get(container, 'button'))
+  await click(button(container, en.background.stopSessions))
+  await click(button(container, en.background.stopTasks))
+  expect(stopBackground.mock.calls).toEqual([
+    ['parent', ['running', 'queued'], []],
+    ['parent', [], ['task', 'paused']]
+  ])
   rerender(
     createElement(BackgroundStrip, { ...props, helpers: helpers.slice(2), items: items.slice(2) })
   )
-  expect(container.textContent).not.toContain(en.background.stopAll)
+  expect(() => button(container, en.background.stopSessions)).toThrow()
+  expect(() => button(container, en.background.stopTasks)).toThrow()
+})
+
+it('the collapsed row stands still, and takes the waiting shape when work waits for you', () => {
+  const props = { sessionId: 'parent', requests: [], items: [backgroundTask] }
+  const { container, rerender } = render(createElement(BackgroundStrip, { ...props, helpers: [] }))
+  expect(container.querySelector('svg.lucide-layers')).not.toBeNull()
+  expect(container.querySelector('.glyph-spin')).toBeNull()
+  rerender(
+    createElement(BackgroundStrip, {
+      ...props,
+      helpers: [{ session: sessionOf('asking'), label: 'asking', needsYou: true }]
+    })
+  )
+  expect(container.querySelector('svg.lucide-layers')).toBeNull()
+  expect(container.querySelector('svg')?.getAttribute('aria-label')).toBe(en.status.waiting)
+})
+
+it('in the opened list only lines that are not running carry a state shape', async () => {
+  const helpers: SpawnedHelper[] = (['running', 'queued'] as const).map((status) => ({
+    session: sessionOf(status, { status }),
+    label: status,
+    needsYou: false
+  }))
+  const items: BackgroundItem[] = [
+    backgroundTask,
+    { ...backgroundTask, id: 'paused', state: 'paused' }
+  ]
+  const { container } = render(
+    createElement(BackgroundStrip, { sessionId: 'parent', requests: [], helpers, items })
+  )
+  await click(get(container, 'button'))
+  expect(
+    [...container.querySelectorAll('li')].map(
+      (row) => row.querySelector('svg[role="img"]')?.getAttribute('aria-label') ?? null
+    )
+  ).toEqual([null, en.status.queued, null, en.status.paused])
 })
 
 const child = (id: string, name: string): SpawnedHelper => ({
@@ -248,21 +290,6 @@ it('Stop tasks leaves the sessions running and Stop sessions leaves the tasks', 
   expect(stopBackground.mock.calls.at(-1)).toEqual(['parent', [], ['task']])
 })
 
-it('the collapsed strip counts sessions and tasks apart, and Stop all names the sessions it stops', () => {
-  const { container } = render(
-    createElement(BackgroundStrip, {
-      sessionId: 'parent',
-      requests: [],
-      helpers: [child('c1', 'Reviewer')],
-      items: [backgroundTask, { ...backgroundTask, id: 'b' }, { ...backgroundTask, id: 'c' }]
-    })
-  )
-  expect(get(container, 'button[aria-expanded]').textContent).toBe('1 session·3 tasks running')
-  expect(get(container, `button[title]`).getAttribute('title')).toBe(
-    'Stops: session “Reviewer”, 3 tasks'
-  )
-})
-
 it('a failed stop shows through the parent error path', async () => {
   const state = defaultState()
   state.sessions = [sessionOf('parent')]
@@ -276,7 +303,8 @@ it('a failed stop shows through the parent error path', async () => {
       items: [backgroundTask]
     })
   )
-  await click(button(container, en.background.stopAll))
+  await click(get(container, 'button'))
+  await click(button(container, en.background.stopTasks))
   expect(useMoly.getState().actionErrors.parent).toBe('Stop failed')
 })
 
@@ -293,7 +321,7 @@ it('says on a built-in helper row that it cannot be stopped on its own', async (
   const row = get(container, 'li')
   expect(row.textContent).toContain(en.background.helperCannotStop)
   expect(row.querySelector('button')).toBeNull()
-  expect(container.textContent).not.toContain(en.background.stopAll)
+  expect(() => button(container, en.background.stopTasks)).toThrow()
 })
 
 const strip = {

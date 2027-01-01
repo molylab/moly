@@ -167,7 +167,6 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
     countRunning: '{counts} en cours',
     stopSessions: 'Arrêter les sessions',
     stopTasks: 'Arrêter les tâches',
-    stopAllTitle: 'Arrête : {work}',
     stoppedSession: 'session « {name} »',
     kind: {
       helper: 'sous-agent',
@@ -184,7 +183,6 @@ export const work: Pick<Translation<'fr'>, KeysOf<'work'>> = {
     context: 'contexte',
     stop: 'Arrêter',
     stopLabel: 'Arrêter {name}',
-    stopAll: 'Tout arrêter',
     ask: 'Demander',
     askLabel: 'Poser une question sur {name}',
     openLabel: 'Voir les détails : {name}',

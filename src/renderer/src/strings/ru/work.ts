@@ -161,7 +161,6 @@ export const work: Pick<Translation<'ru'>, KeysOf<'work'>> = {
     countRunning: '{counts} в работе',
     stopSessions: 'Остановить сессии',
     stopTasks: 'Остановить задачи',
-    stopAllTitle: 'Будут остановлены: {work}',
     stoppedSession: 'сессия «{name}»',
     kind: {
       helper: 'помощник',
@@ -179,7 +178,6 @@ export const work: Pick<Translation<'ru'>, KeysOf<'work'>> = {
     context: 'контекст',
     stop: 'Остановить',
     stopLabel: 'Остановить {name}',
-    stopAll: 'Остановить всё',
     ask: 'Спросить',
     askLabel: 'Спросить про {name}',
     openLabel: 'Подробности: {name}',

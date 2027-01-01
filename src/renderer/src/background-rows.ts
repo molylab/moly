@@ -23,7 +23,7 @@ export interface BackgroundRow {
 }
 
 export interface BackgroundSummary {
-  glyph: GlyphState
+  waiting: boolean
   parts: string[]
 }
 
@@ -90,7 +90,7 @@ export function backgroundSummary(
   const last = counts.pop()
   parts.push(...counts)
   if (last) parts.push(t('background.countRunning', { counts: last }))
-  return { glyph: asking > 0 ? 'waiting' : sessions + tasks > 0 ? 'running' : 'idle', parts }
+  return { waiting: asking > 0, parts }
 }
 
 export function spawnedRow(

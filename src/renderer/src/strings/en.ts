@@ -3740,7 +3740,6 @@ export const en = {
     countRunning: '{counts} running',
     stopSessions: 'Stop sessions',
     stopTasks: 'Stop tasks',
-    stopAllTitle: 'Stops: {work}',
     stoppedSession: 'session “{name}”',
     kind: {
       helper: 'helper',
@@ -3754,7 +3753,6 @@ export const en = {
     context: 'context',
     stop: 'Stop',
     stopLabel: 'Stop {name}',
-    stopAll: 'Stop all',
     ask: 'Ask',
     askLabel: 'Ask about {name}',
     openLabel: 'Show details of {name}',
