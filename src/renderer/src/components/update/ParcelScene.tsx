@@ -1,14 +1,15 @@
-import { INK, MolyArt } from '../moly/MolyArt'
+import { MolyArt } from '../moly/MolyArt'
+import { Cloud, type Puff } from './Cloud'
 import { Confetti } from './Confetti'
 import { LINE } from './line'
 import type { SceneProps } from './scenes'
 import { VersionMark } from './VersionMark'
 
 const BOX = '-120 -157 240 160'
-const PUFFS = [
-  { x: 14, y: 20, r: 7 },
-  { x: 27, y: 15, r: 9 },
-  { x: 41, y: 21, r: 6 }
+const PUFFS: Puff[] = [
+  [14, 20, 7],
+  [27, 15, 9],
+  [41, 21, 6]
 ]
 
 // Moly stands between the back of the box and its front, in a well that ends at the box's floor.
@@ -113,20 +114,10 @@ function Paws(): React.JSX.Element {
   )
 }
 
-// Every puff in ink first, then all of them again in white, so the cloud has one outline.
 function Dust({ side }: { side: 'left' | 'right' }): React.JSX.Element {
   return (
     <svg className={`parcel-dust is-${side}`} viewBox="0 0 60 30">
-      <g fill={INK}>
-        {PUFFS.map(({ x, y, r }) => (
-          <circle key={x} cx={x} cy={y} r={r + 3} />
-        ))}
-      </g>
-      <g fill="#fff">
-        {PUFFS.map(({ x, y, r }) => (
-          <circle key={x} cx={x} cy={y} r={r} />
-        ))}
-      </g>
+      <Cloud puffs={PUFFS} />
     </svg>
   )
 }

@@ -1,7 +1,7 @@
 /* Moly's scene around the update card. A pose that has to last is the element's own style: reduced
    motion removes every animation. --art-above is how far a scene's art stands above the card.
    An entrance needs :not(.is-played), so a state shown again starts at rest. */
-.update-card.is-played .moly-art.is-joy :is(.moly-art-ear-left, .moly-art-ear-right) {
+.update-card.is-installed.is-played .moly-art.is-joy :is(.moly-art-ear-left, .moly-art-ear-right) {
   animation: none;
 }
 .update-over,

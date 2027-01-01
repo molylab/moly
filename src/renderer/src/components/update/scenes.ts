@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { MolyCardState, UpdateScene } from '../../../../shared/update-scenes'
 import type { MolyItem } from '../../update-card-view'
 import type { Mood } from '../moly/MolyArt'
+import { BathScene, BathTiles } from './BathScene'
 import { LiftCabin, LiftDial } from './LiftScene'
 import { ParcelScene } from './ParcelScene'
 
@@ -34,6 +35,12 @@ export const SCENES: Record<UpdateScene, SceneArt> = {
     updating: 'surprised',
     hover: { go: 'hopeful', later: 'sad' },
     Over: ParcelScene
+  },
+  bath: {
+    updating: 'asleep',
+    hover: { go: 'joy', later: 'surprised' },
+    Strip: BathTiles,
+    Over: BathScene
   },
   lift: {
     updating: 'calm',
