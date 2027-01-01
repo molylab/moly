@@ -156,6 +156,8 @@ const api: MolyApi = {
   retryMolyUpdate: invoke('retryMolyUpdate'),
   postponeMolyUpdate: invoke('postponeMolyUpdate'),
   closeMolyUpdatedCard: invoke('closeMolyUpdatedCard'),
+  showUpdateScene: invoke('showUpdateScene'),
+  updateEntrancePlayed: invoke('updateEntrancePlayed'),
   setUnsentDraft: invoke('setUnsentDraft'),
   createSpace: invoke('createSpace'),
   renameSession: invoke('renameSession'),

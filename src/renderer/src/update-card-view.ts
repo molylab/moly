@@ -1,4 +1,5 @@
 import { newerFound, offeredVersion } from '../../shared/cli-versions'
+import type { MolyCardState } from '../../shared/update-scenes'
 import {
   UPDATABLE_AGENTS,
   type About,
@@ -18,7 +19,7 @@ import { failedText } from './release-update-view'
 import { checkName } from './self-check-view'
 import { listNames, plural, t } from './strings/t'
 
-export type UpdateState = 'available' | 'updating' | 'installed' | 'failed' | 'ready'
+export type UpdateState = 'available' | MolyCardState
 
 export type UpdateAction =
   | { kind: 'update' | 'retry' | 'later'; agent: UpdatableAgent }
@@ -41,7 +42,7 @@ export interface AgentItem extends ItemBase {
 
 export interface MolyItem extends ItemBase {
   id: 'moly'
-  state: Exclude<UpdateState, 'available'>
+  state: MolyCardState
   version: string
   // What a ready or installed version brings, newest first; empty in every other state and when Moly
   // does not know.

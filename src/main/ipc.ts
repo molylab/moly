@@ -59,6 +59,7 @@ import { askAccessAgain, openAccessSettings } from './folder-access/access-actio
 import { responsibleBundleId } from './folder-access/refusal-watch'
 import type { AccountService } from './accounts/account-service'
 import type { GithubStar } from './github-star'
+import type { UpdateScenes } from './update-scenes'
 import type { SessionManager } from './agents/session-manager'
 import type { Scheduler } from './schedules/scheduler'
 import { cleanAmbientEnv } from './env-hygiene'
@@ -247,6 +248,7 @@ export interface IpcDeps {
   scheduler: Pick<Scheduler, 'save' | 'remove' | 'resume' | 'runNow'>
   accounts: AccountService
   githubStar: GithubStar
+  updateScenes: UpdateScenes
   cliCheck: CliCheckService
   cliInstall: CliInstallService
   cliUpdater: CliUpdater | null
@@ -318,6 +320,7 @@ function molyHandlers({
   scheduler,
   accounts,
   githubStar,
+  updateScenes,
   cliCheck,
   cliInstall,
   cliUpdater,
@@ -631,11 +634,19 @@ function molyHandlers({
       store.update((state) => {
         state.molyUpdateLater = offer
       })
+      updateScenes.close()
     },
     closeMolyUpdatedCard: async () => {
       store.update((state) => {
         if (state.ranRelease) state.ranRelease.updatedFrom = null
       })
+      updateScenes.close()
+    },
+    showUpdateScene: async (version) => {
+      updateScenes.show(version)
+    },
+    updateEntrancePlayed: async (version, state) => {
+      updateScenes.entrancePlayed(version, state)
     },
     setUnsentDraft: async (present) => setUnsentDraft(present),
     setOutsideAppsEnabled: (enabled) =>

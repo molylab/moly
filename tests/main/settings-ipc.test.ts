@@ -9,6 +9,7 @@ import { registerIpc, type IpcDeps } from '../../src/main/ipc'
 import { McpChanges } from '../../src/main/mcp-changes'
 import { ThemeService } from '../../src/main/theme'
 import { StateStore } from '../../src/main/store'
+import { UpdateScenes } from '../../src/main/update-scenes'
 import { launchKey } from '../../src/main/launch'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { EMPTY_IDENTITY } from '../../src/shared/types'
@@ -116,6 +117,7 @@ function setup(): {
   registerIpc({
     softRestart,
     retryMolyUpdate,
+    updateScenes: new UpdateScenes({ store, random: () => 0 }),
     commandStats: { today: mocks.commandCounts },
     installedVersion: () => 'bbbbbbb',
     readyUpdate: () => null,
@@ -791,6 +793,24 @@ it('saves Later for a Moly update and retries a failed install through validated
   expect(retryMolyUpdate).toHaveBeenCalledOnce()
   await expect(call('retryMolyUpdate', 'unexpected')).rejects.toThrow()
   expect(retryMolyUpdate).toHaveBeenCalledOnce()
+})
+
+it('keeps a version its scene until Later or Close ends its card', async () => {
+  const { call, store } = setup()
+  await call('showUpdateScene', '0.1.4')
+  await call('updateEntrancePlayed', '0.1.4', 'ready')
+  expect(store.get().updateScenes.current).toMatchObject({
+    version: '0.1.4',
+    entrancesPlayed: ['ready']
+  })
+  await expect(call('updateEntrancePlayed', '0.1.4', 'available')).rejects.toThrow()
+  await expect(call('showUpdateScene', '')).rejects.toThrow()
+
+  await call('postponeMolyUpdate', '0.1.4 failed')
+  expect(store.get().updateScenes.current).toBeNull()
+  await call('showUpdateScene', '0.1.4')
+  await call('closeMolyUpdatedCard')
+  expect(store.get().updateScenes.current).toBeNull()
 })
 
 it('closes the updated card for good and keeps the release that ran', async () => {

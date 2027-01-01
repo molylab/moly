@@ -215,6 +215,28 @@ describe('StateStore', () => {
     expect(load([1])).toBeUndefined()
   })
 
+  it('loads update scenes from older and newer builds, dropping only the names it does not know', () => {
+    const load = (updateScenes?: unknown): unknown =>
+      parseState(JSON.stringify({ ...defaultState(), updateScenes }))?.updateScenes
+    const current = (scene: string, entrancesPlayed: string[]): object => ({
+      version: '1.0.0',
+      scene,
+      entrancesPlayed
+    })
+    expect(load()).toEqual({ shown: [], current: null })
+    expect(
+      load({
+        shown: ['lift', 'from-a-newer-build'],
+        current: current('lift', ['ready', 'from-a-newer-build'])
+      })
+    ).toEqual({ shown: ['lift'], current: current('lift', ['ready']) })
+    expect(load({ shown: [], current: current('from-a-newer-build', []) })).toEqual({
+      shown: [],
+      current: null
+    })
+    expect(load({ shown: [1], current: null })).toBeUndefined()
+  })
+
   it('saves Later for a Moly update until Moly starts again', async () => {
     const store = createStore(filePath)
     store.update((state) => {

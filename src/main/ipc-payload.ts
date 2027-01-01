@@ -32,6 +32,7 @@ import { DEVICE_IDS } from '../shared/preview-device'
 import { isPositiveInteger } from '../shared/numbers'
 import { RESTORE_POINTS } from '../shared/checkpoint'
 import { STAR_SCENES } from '../shared/star-scenes'
+import { MOLY_CARD_STATES } from '../shared/update-scenes'
 import { SCHEDULE_TIME, validDays } from '../shared/schedule-time'
 import { validLevels, type Level, type Run, type WhoBuilds } from '../shared/orchestrator/builders'
 import type { PlanEdit } from '../shared/orchestrator/plan'
@@ -1278,6 +1279,11 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   retryMolyUpdate: [],
   postponeMolyUpdate: [['offer', id]],
   closeMolyUpdatedCard: [],
+  showUpdateScene: [['version', id]],
+  updateEntrancePlayed: [
+    ['version', id],
+    ['state', oneOf(MOLY_CARD_STATES)]
+  ],
   setUnsentDraft: [['present', flag]],
   getState: [],
   getLimits: [],

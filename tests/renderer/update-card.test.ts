@@ -98,14 +98,17 @@ it('restarts into a Moly update, retries a failed one and follows its events', a
   const softRestart = vi.fn(async () => {})
   const retryMolyUpdate = vi.fn(async () => {})
   const postponeMolyUpdate = vi.fn(async () => {})
+  const showUpdateScene = vi.fn(async () => {})
   const ready = { shortCommit: 'bbbbbbb', tasks: 3, failure: null }
   const { container, emit, unmount } = await shown({
+    showUpdateScene,
     readyUpdate: async () => ready,
     softRestart,
     retryMolyUpdate,
     postponeMolyUpdate
   })
 
+  expect(showUpdateScene).toHaveBeenCalledExactlyOnceWith('bbbbbbb')
   await click(button(container, t('updateCard.restart')))
   expect(softRestart).toHaveBeenCalledOnce()
   await click(button(container, t('updateCard.later')))

@@ -1,13 +1,14 @@
 import { expect, it } from 'vitest'
-import { nextScene, withShown } from '../../src/shared/star-scenes'
+import { nextScene, withShown } from '../../src/shared/scene-turns'
 
 const LISTS = [
   ['two', ['a', 'b']],
   ['six', ['a', 'b', 'c', 'd', 'e', 'f']]
 ] as const
 
-it.each(LISTS)('opens with the first of %s scenes', (_, scenes) => {
-  expect(nextScene<string>(scenes, [], 0.99)).toBe('a')
+it.each(LISTS)('opens with any of %s scenes', (_, scenes) => {
+  expect(nextScene<string>(scenes, [], 0)).toBe('a')
+  expect(nextScene<string>(scenes, [], 0.99)).toBe(scenes.at(-1))
 })
 
 it.each(LISTS)('shows all of %s scenes each round, never one twice in a row', (_, scenes) => {

@@ -1,6 +1,7 @@
 import type { GithubAccount, StarOffer } from '../shared/types'
 import { DAY_MS } from '../shared/sessions'
-import { nextScene, STAR_SCENES, withShown, type StarScene } from '../shared/star-scenes'
+import { nextScene, withShown } from '../shared/scene-turns'
+import { STAR_SCENES, type StarScene } from '../shared/star-scenes'
 import { ghHasStarred, ghStar } from './accounts/cli'
 import type { CliCommand } from './agents/cli-command'
 import type { StateStore } from './store'
@@ -42,7 +43,11 @@ export class GithubStar {
     }
     const accountIds = checked.filter((entry) => entry.starred === false).map(({ id }) => id)
     if (accountIds.length === 0) return null
-    return { accountIds, scene: nextScene(STAR_SCENES, githubStar.shown, this.deps.random()) }
+    const scene =
+      githubStar.shown.length === 0
+        ? STAR_SCENES[0]
+        : nextScene(STAR_SCENES, githubStar.shown, this.deps.random())
+    return { accountIds, scene }
   }
 
   shown(scene: StarScene): void {

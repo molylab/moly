@@ -114,6 +114,7 @@ import { MEDIA_SCHEME } from './higgsfield/media'
 import { MediaStore } from './higgsfield/media-store'
 import { AccountService } from './accounts/account-service'
 import { GithubStar } from './github-star'
+import { UpdateScenes } from './update-scenes'
 import { ghAuthToken, renewClaudeSignIn } from './accounts/cli'
 import { recentGhTokens } from './accounts/recent-gh-tokens'
 import {
@@ -1793,6 +1794,7 @@ async function start(): Promise<void> {
       shellEnv: resolveShellEnv,
       random: Math.random
     }),
+    updateScenes: new UpdateScenes({ store, random: Math.random }),
     cliCheck,
     cliInstall,
     cliUpdater,

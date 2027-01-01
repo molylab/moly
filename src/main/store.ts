@@ -25,6 +25,7 @@ import { rememberOpenedSession, validSelection } from '../shared/selection'
 import { isPositiveInteger } from '../shared/numbers'
 import { isMacLimit } from '../shared/task-limit'
 import { STAR_SCENES } from '../shared/star-scenes'
+import { MOLY_CARD_STATES, UPDATE_SCENES } from '../shared/update-scenes'
 import { dropBrokenComparisons } from '../shared/comparison'
 import {
   ACCOUNT_LIMITS,
@@ -175,6 +176,7 @@ export function defaultState(): AppState {
     molyUpdateLater: null,
     ranRelease: null,
     githubStar: { starred: false, nextOfferAt: null, shown: [] },
+    updateScenes: { shown: [], current: null },
     agentTurns: [],
     grokUsage: [],
     cleanupRuns: [],
@@ -390,6 +392,17 @@ export function normalizeState(raw: unknown): AppState {
   state.githubStar.shown = (state.githubStar.shown ?? []).filter((scene) =>
     oneOf(scene, STAR_SCENES)
   )
+  state.updateScenes ??= defaultState().updateScenes
+  const { updateScenes } = state
+  updateScenes.shown = updateScenes.shown.filter((scene) => oneOf(scene, UPDATE_SCENES))
+  const { current } = updateScenes
+  if (current) {
+    if (!oneOf(current.scene, UPDATE_SCENES)) updateScenes.current = null
+    else
+      current.entrancesPlayed = current.entrancesPlayed.filter((played) =>
+        oneOf(played, MOLY_CARD_STATES)
+      )
+  }
   for (const prompt of state.pendingPrompts) {
     prompt.images ??= []
     prompt.fromSessionId ??= null
@@ -807,6 +820,19 @@ function validGithubStar(value: unknown): boolean {
     (value['nextOfferAt'] === null || validDate(value['nextOfferAt'])) &&
     // Any names: a newer build may have saved scenes this one lacks, and normalizeState drops them.
     optional(value['shown'], stringList)
+  )
+}
+
+// Any names, as in validGithubStar.
+function validUpdateScenes(value: unknown): boolean {
+  if (!isRecord(value) || !stringList(value['shown'])) return false
+  const current = value['current']
+  return (
+    current === null ||
+    (isRecord(current) &&
+      typeof current['version'] === 'string' &&
+      typeof current['scene'] === 'string' &&
+      stringList(current['entrancesPlayed']))
   )
 }
 
@@ -1409,6 +1435,7 @@ export function validStateShape(value: unknown): value is Record<string, unknown
     optional(value['cleanupRuns'], (runs) => Array.isArray(runs) && runs.every(validCleanupRun)) &&
     optional(value['agentOffers'], validAgentOffers) &&
     optional(value['githubStar'], validGithubStar) &&
+    optional(value['updateScenes'], validUpdateScenes) &&
     optional(value['ranRelease'], validRanRelease) &&
     isPositiveInteger(settings['idleReaperMinutes']) &&
     typeof settings['sidebarCollapsed'] === 'boolean' &&

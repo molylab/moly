@@ -46,6 +46,7 @@ import type { EditState, Inspector, StyleEdit } from './direct-edit'
 import type { DeviceId } from './preview-device'
 import type { MachineHold, MachineStatus } from './core-budget'
 import type { StarScene } from './star-scenes'
+import type { MolyCardState, UpdateScene } from './update-scenes'
 
 export type { DeviceId }
 
@@ -492,6 +493,13 @@ export interface GithubStarState {
   nextOfferAt: string | null
   // The scenes of the current round, the latest last.
   shown: StarScene[]
+}
+
+export interface UpdateScenesState {
+  // The scenes of the current round, the latest last.
+  shown: UpdateScene[]
+  // The scene of the version on the update card, until that card is closed.
+  current: { version: string; scene: UpdateScene; entrancesPlayed: MolyCardState[] } | null
 }
 
 export interface StarOffer {
@@ -1320,6 +1328,7 @@ export interface AppState {
   // Null until a release build runs.
   ranRelease: RanRelease | null
   githubStar: GithubStarState
+  updateScenes: UpdateScenesState
   agentTurns: AgentTurn[]
   grokUsage: GrokTurnUsage[]
   cleanupRuns: CleanupRun[]
@@ -1699,6 +1708,9 @@ export interface MolyApi {
   retryMolyUpdate(): Promise<void>
   postponeMolyUpdate(offer: string): Promise<void>
   closeMolyUpdatedCard(): Promise<void>
+  // Gives the version on the update card its scene, kept in AppState.updateScenes.
+  showUpdateScene(version: string): Promise<void>
+  updateEntrancePlayed(version: string, state: MolyCardState): Promise<void>
   setUnsentDraft(present: boolean): Promise<void>
   listConfigScopes(): Promise<{ scope: ConfigScope; label: string }[]>
   readConfig(scope: ConfigScope, vendor: ConfigVendor): Promise<ConfigItem[]>

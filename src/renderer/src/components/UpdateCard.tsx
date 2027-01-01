@@ -230,6 +230,10 @@ export function UpdateCard({ state }: { state: AppState }): React.JSX.Element {
     ranRelease: state.ranRelease,
     about
   })
+  const molyVersion = items.find((item) => item.id === 'moly')?.version
+  useEffect(() => {
+    if (molyVersion !== undefined) run(window.moly.showUpdateScene(molyVersion))
+  }, [molyVersion])
   const restartable = items.some(
     (item) => item.id === 'moly' && item.state === 'ready' && item.version === reading?.version
   )

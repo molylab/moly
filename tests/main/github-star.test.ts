@@ -59,7 +59,7 @@ it('asks once an account is connected, then again only days after the question w
 
   connect('home', '404')
   connect('work', '404')
-  expect((await star.offer())?.accountIds).toEqual(['home', 'work'])
+  expect(await star.offer()).toEqual({ accountIds: ['home', 'work'], scene: 'medal' })
   star.shown('medal')
 
   vi.setSystemTime(NOW + 3.5 * DAY_MS - 1)

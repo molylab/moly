@@ -184,6 +184,7 @@ export function mockMoly(api: object): void {
       sleepSwitchAllowed: async () => false,
       readyUpdate: async () => null,
       releaseUpdate: async () => null,
+      showUpdateScene: async () => {},
       onEvent: () => () => {},
       readSkillRequests: async () => [],
       readLimitHistory: async () => ({}),
