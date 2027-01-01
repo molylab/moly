@@ -162,7 +162,9 @@ function looksLikePath(word: string): boolean {
 interface PatternFlags {
   pattern: readonly string[]
   file: readonly string[]
+  // Letters whose value is glued to them or is the next word; the one of a suffix is only glued.
   value: readonly string[]
+  suffix?: readonly string[]
 }
 
 const PATTERN_FLAGS: Partial<Record<string, PatternFlags>> = {
@@ -176,7 +178,12 @@ const PATTERN_FLAGS: Partial<Record<string, PatternFlags>> = {
     file: ['-f', '--file'],
     value: ['A', 'B', 'C', 'E', 'g', 'j', 'M', 'm', 'r', 't', 'T']
   },
-  sed: { pattern: ['-e', '--expression'], file: ['-f', '--file'], value: ['i', 'I', 'l'] },
+  sed: {
+    pattern: ['-e', '--expression'],
+    file: ['-f', '--file'],
+    value: [],
+    suffix: ['i', 'I', 'l']
+  },
   awk: { pattern: [], file: ['-f', '--file'], value: ['F', 'v'] }
 }
 
@@ -184,8 +191,8 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
   const paths: string[] = []
   let inFlags = true
   let patternGiven = false
-  let pending: 'pattern' | 'file' | null = null
-  let positional = 0
+  let pending: 'value' | 'file' | null = null
+  const operands: string[] = []
   for (const arg of args) {
     if (pending) {
       if (pending === 'file') paths.push(arg)
@@ -193,7 +200,8 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
       continue
     }
     if (inFlags && arg === '--') {
-      inFlags = false
+      // Other programs pass what follows on, as in `npm test -- --outputFile=/tmp/report.json`.
+      inFlags = !spec
       continue
     }
     if (inFlags && arg.startsWith('--')) {
@@ -202,7 +210,7 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
       const value = eq === -1 ? null : arg.slice(eq + 1)
       if (spec?.pattern.includes(name)) {
         patternGiven = true
-        if (value === null) pending = 'pattern'
+        if (value === null) pending = 'value'
       } else if (spec?.file.includes(name)) {
         patternGiven = true
         if (value !== null) paths.push(value)
@@ -219,7 +227,7 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
           const ch = arg[i]
           if (ch === 'e' && spec.pattern.includes('-e')) {
             patternGiven = true
-            if (i === arg.length - 1) pending = 'pattern'
+            if (i === arg.length - 1) pending = 'value'
             handled = true
             break
           }
@@ -231,7 +239,11 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
             handled = true
             break
           }
-          if (spec.value.includes(ch)) break
+          if (spec.suffix?.includes(ch)) break
+          if (spec.value.includes(ch)) {
+            if (i === arg.length - 1) pending = 'value'
+            break
+          }
         }
       }
       if (!handled) {
@@ -240,10 +252,9 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
       }
       continue
     }
-    positional++
-    if (!(skipFirst && !patternGiven && positional === 1)) paths.push(arg)
+    operands.push(arg)
   }
-  return paths
+  return [...paths, ...(skipFirst && !patternGiven ? operands.slice(1) : operands)]
 }
 
 function reachesOutside(
