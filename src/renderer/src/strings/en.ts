@@ -6899,7 +6899,7 @@ export const en = {
     deleted: 'Comes back',
     more: { one: 'and 1 more file', many: 'and {count} more files' },
     otherChats: 'Also undoes work from {chats}',
-    kept: 'Not undone: {replies}. Moly has no restore point with all of these edits, so changes outside the files being restored stay.',
+    kept: 'A restore does not fully undo: {replies}. Moly has no restore point with all of these edits, so they stay in files it does not put back.',
     quotedReply: '“{reply}”',
     keptReply: '{reply} ({time})',
     keptReplyIn: '{reply} ({chat}, {time})',

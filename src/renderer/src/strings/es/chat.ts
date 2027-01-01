@@ -679,7 +679,7 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     deleted: 'Vuelve',
     more: { one: 'y {count} archivo más', many: 'y {count} archivos más' },
     otherChats: 'También deshace trabajo de {chats}',
-    kept: 'No se deshace: {replies}. Moly no tiene un punto de restauración con todos estos cambios, así que los cambios fuera de los archivos que se restauran se quedan.',
+    kept: 'Una restauración no deshace del todo: {replies}. Moly no tiene un punto de restauración con todos estos cambios, así que se quedan en los archivos que no restaura.',
     quotedReply: '“{reply}”',
     keptReply: '{reply} ({time})',
     keptReplyIn: '{reply} ({chat}, {time})',

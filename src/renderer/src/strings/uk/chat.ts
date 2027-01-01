@@ -711,7 +711,7 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       many: 'і ще {count} файлів'
     },
     otherChats: 'Також скасовує роботу з {chats}',
-    kept: 'Не скасовується: {replies}. Moly не має контрольної точки з усіма цими змінами, тому зміни поза файлами, що повертаються, залишаться.',
+    kept: 'Повернення не скасує повністю: {replies}. Moly не має контрольної точки з усіма цими змінами, тому вони залишаться у файлах, яких повернення не змінює.',
     quotedReply: '«{reply}»',
     keptReply: '{reply} ({time})',
     keptReplyIn: '{reply} ({chat}, {time})',

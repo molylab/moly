@@ -108,6 +108,7 @@ function KeptReplies({ kept }: { kept: KeptReply[] }): React.JSX.Element {
 }
 
 function Plan({ preview }: { preview: RestorePreview }): React.JSX.Element {
+  const kept = preview.kept.length > 0 && <KeptReplies kept={preview.kept} />
   if (preview.conflicts.length > 0)
     return (
       <>
@@ -121,10 +122,10 @@ function Plan({ preview }: { preview: RestorePreview }): React.JSX.Element {
             blocks: true
           }))}
         />
+        {kept}
         <p className="text-xs text-muted">{t('rewind.blockedHint')}</p>
       </>
     )
-  const kept = preview.kept.length > 0 && <KeptReplies kept={preview.kept} />
   if (preview.files.length === 0)
     return kept || <p className="text-xs text-muted">{t('rewind.nothing')}</p>
   return (

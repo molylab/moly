@@ -713,7 +713,7 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
       many: 'и ещё {count} файлов'
     },
     otherChats: 'Также отменяет работу из {chats}',
-    kept: 'Не отменяется: {replies}. У Moly нет точки возврата со всеми этими правками, поэтому изменения вне возвращаемых файлов останутся.',
+    kept: 'Возврат не отменит полностью: {replies}. У Moly нет точки возврата со всеми этими правками, поэтому они останутся в файлах, которые возврат не меняет.',
     quotedReply: '«{reply}»',
     keptReply: '{reply} ({time})',
     keptReplyIn: '{reply} ({chat}, {time})',
