@@ -678,6 +678,11 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     deleted: 'Vuelve',
     more: { one: 'y {count} archivo más', many: 'y {count} archivos más' },
     otherChats: 'También deshace trabajo de {chats}',
+    kept: 'No se deshace: {replies}. Moly no tiene un punto de restauración con todos estos cambios, así que los cambios fuera de los archivos que se restauran se quedan.',
+    quotedReply: '“{reply}”',
+    keptReply: '{reply} ({time})',
+    keptReplyIn: '{reply} ({chat}, {time})',
+    noText: 'una respuesta sin texto',
     safe: 'Tu historial de git, los cambios preparados y las ramas no se tocan. Moly guarda una copia de seguridad para que puedas deshacerlo.',
     restoreCount: { one: 'Restaurar {count} archivo', many: 'Restaurar {count} archivos' },
     restoring: 'Restaurando…',
@@ -721,6 +726,7 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
       one: 'esta respuesta y {count} posterior',
       many: 'esta respuesta y {count} posteriores'
     },
+    laterOnly: { one: '{count} respuesta posterior', many: '{count} respuestas posteriores' },
     undo: 'Deshacer',
     undoing: 'Deshaciendo…'
   },

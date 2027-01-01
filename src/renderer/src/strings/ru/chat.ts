@@ -712,6 +712,11 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
       many: 'и ещё {count} файлов'
     },
     otherChats: 'Также отменяет работу из {chats}',
+    kept: 'Не отменяется: {replies}. У Moly нет точки возврата со всеми этими правками, поэтому изменения вне возвращаемых файлов останутся.',
+    quotedReply: '«{reply}»',
+    keptReply: '{reply} ({time})',
+    keptReplyIn: '{reply} ({chat}, {time})',
+    noText: 'ответ без текста',
     safe: 'История git, индекс и ветки не меняются. Moly сохраняет страховочную копию, так что возврат можно отменить.',
     restoreCount: {
       one: 'Вернуть {count} файл',
@@ -765,6 +770,11 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
       one: 'этот ответ и ещё {count}',
       few: 'этот ответ и ещё {count}',
       many: 'этот ответ и ещё {count}'
+    },
+    laterOnly: {
+      one: '{count} следующий ответ',
+      few: '{count} следующих ответа',
+      many: '{count} следующих ответов'
     },
     undo: 'Отменить',
     undoing: 'Отменяю…'

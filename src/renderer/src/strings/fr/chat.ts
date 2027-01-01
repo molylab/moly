@@ -687,6 +687,11 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     deleted: 'Revient',
     more: { one: 'et {count} autre fichier', many: 'et {count} autres fichiers' },
     otherChats: 'Annule aussi le travail de {chats}',
+    kept: 'Non annulé : {replies}. Moly n’a pas de point de restauration avec toutes ces modifications : les changements hors des fichiers restaurés restent.',
+    quotedReply: '« {reply} »',
+    keptReply: '{reply} ({time})',
+    keptReplyIn: '{reply} ({chat}, {time})',
+    noText: 'une réponse sans texte',
     safe: 'Votre historique git, vos modifications indexées et vos branches ne sont pas touchés. Moly garde une copie de secours pour que vous puissiez annuler.',
     restoreCount: { one: 'Restaurer {count} fichier', many: 'Restaurer {count} fichiers' },
     restoring: 'Restauration…',
@@ -731,6 +736,7 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
       one: 'cette réponse et {count} suivante',
       many: 'cette réponse et {count} suivantes'
     },
+    laterOnly: { one: '{count} réponse suivante', many: '{count} réponses suivantes' },
     undo: 'Annuler',
     undoing: 'Annulation…'
   },

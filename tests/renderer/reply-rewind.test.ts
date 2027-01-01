@@ -130,7 +130,7 @@ describe('replyRewind', () => {
     const restore = record('x9', {
       startedAt: at,
       files: [record('a').files[0], record('b').files[0]],
-      restore: { covered: ['r2', 'r3', 'o1'], chats: [], untold: [] }
+      restore: { from: 'r2', covered: ['r2', 'r3', 'o1'], chats: [], untold: [] }
     })
     const turns = [
       record('r1'),
@@ -151,5 +151,26 @@ describe('replyRewind', () => {
       turn.id === 'x9' ? { ...turn, revertedAt: '2026-12-19T12:00:00Z' } : turn
     )
     expect(replyRewind(reply('r2'), chat, chats, undoneRestore)?.restored).toBeNull()
+  })
+
+  it('puts the Undo under the chosen reply when its own edits stayed, and counts only the undone ones', () => {
+    const at = '2026-12-19T11:00:00Z'
+    const turns = [
+      record('r1', { after: null }),
+      record('r2', { revertedAt: at }),
+      record('x9', {
+        startedAt: at,
+        restore: { from: 'r1', covered: ['r2'], chats: [], untold: [] }
+      })
+    ]
+    expect(replyRewind(reply('r1'), chat, chats, turns)).toMatchObject({
+      restore: 'ready',
+      note: null,
+      restored: { restoreId: 'x9', files: 1, at, later: 1 }
+    })
+    expect(replyRewind(reply('r2'), chat, chats, turns)).toMatchObject({
+      note: { kind: 'undone' },
+      restored: null
+    })
   })
 })

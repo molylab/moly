@@ -9,6 +9,12 @@ import { ForkDialog, RestoreDialog } from './ReplyRewindDialogs'
 import { noteView } from './rewind-note'
 import type { RewindTarget } from './use-reply-rewind'
 
+// The chosen reply itself is not undone when its edits stayed.
+function undoneReplies(undone: boolean, later: number): string {
+  if (undone) return ` · ${later > 0 ? plural('rewind.laterToo', later) : t('rewind.thisReply')}`
+  return later > 0 ? ` · ${plural('rewind.laterOnly', later)}` : ''
+}
+
 // The reply's restore state, shown without hovering: why an action is off, or the banner of a
 // restore with its Undo.
 export function RewindStatus({ target }: { target: RewindTarget }): React.JSX.Element | null {
@@ -40,10 +46,7 @@ export function RewindStatus({ target }: { target: RewindTarget }): React.JSX.El
               <span className="num">{plural('rewind.files', restored.files)}</span>
               {' · '}
               <time dateTime={restored.at}>{messageTimeLabel(restored.at, now)}</time>
-              {' · '}
-              {restored.later > 0
-                ? plural('rewind.laterToo', restored.later)
-                : t('rewind.thisReply')}
+              {undoneReplies(note?.kind === 'undone', restored.later)}
             </span>
           </span>
           <button

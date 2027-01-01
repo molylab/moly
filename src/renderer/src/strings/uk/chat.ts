@@ -710,6 +710,11 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       many: 'і ще {count} файлів'
     },
     otherChats: 'Також скасовує роботу з {chats}',
+    kept: 'Не скасовується: {replies}. Moly не має контрольної точки з усіма цими змінами, тому зміни поза файлами, що повертаються, залишаться.',
+    quotedReply: '«{reply}»',
+    keptReply: '{reply} ({time})',
+    keptReplyIn: '{reply} ({chat}, {time})',
+    noText: 'відповідь без тексту',
     safe: 'Історія git, індекс і гілки не змінюються. Moly зберігає страхувальну копію, тож повернення можна скасувати.',
     restoreCount: {
       one: 'Повернути {count} файл',
@@ -763,6 +768,11 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
       one: 'ця відповідь і ще {count}',
       few: 'ця відповідь і ще {count}',
       many: 'ця відповідь і ще {count}'
+    },
+    laterOnly: {
+      one: '{count} наступна відповідь',
+      few: '{count} наступні відповіді',
+      many: '{count} наступних відповідей'
     },
     undo: 'Скасувати',
     undoing: 'Скасовуємо…'

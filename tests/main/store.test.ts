@@ -1460,6 +1460,24 @@ describe('StateStore', () => {
     expect(store.recoveredFrom).toBeNull()
   })
 
+  it('loads a restore saved without the reply it went back to', () => {
+    const state = createStore(filePath).get()
+    const restore = { covered: ['turn'], chats: ['chat'], untold: [] }
+    Reflect.set(state, 'agentTurns', [
+      {
+        id: 'restore',
+        taskId: 'task',
+        sessionId: 'chat',
+        frontend: false,
+        before: 'b',
+        alongside: [],
+        restore
+      }
+    ])
+    writeFileSync(filePath, JSON.stringify(state))
+    expect(createStore(filePath).get().agentTurns[0].restore).toEqual({ ...restore, from: null })
+  })
+
   it('does not load an agent turn without its frontend mark', () => {
     const state = createStore(filePath).get()
     Reflect.set(state, 'agentTurns', [

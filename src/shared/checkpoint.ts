@@ -12,6 +12,9 @@ export type RestorePoint = (typeof RESTORE_POINTS)[number]
 
 // Marks a record that put the worktree's files back to a point around an earlier record.
 export interface FileRestore {
+  // The reply the files went back to before; null when they went back to after a reply, and in
+  // records of versions up to 0.1.8.
+  from: string | null
   // Records whose changes the restore undid; it set their revertedAt and an undo clears it.
   covered: string[]
   // The task's chats when the restore ran, and those of them still to be told of it, or of its undo.
@@ -19,11 +22,21 @@ export interface FileRestore {
   untold: string[]
 }
 
+// A reply a restore leaves as it is, because no restore point holds its edits.
+export interface KeptReply {
+  // Its first line; empty when it has no text.
+  reply: string
+  startedAt: string
+  // Label of its chat when that is not the chat of the chosen reply.
+  chat: string | null
+}
+
 export interface RestorePreview {
   files: FileChange[]
   conflicts: string[]
   // Labels of the other chats whose changes the restore also undoes.
   chats: string[]
+  kept: KeptReply[]
 }
 
 export const MAX_TURN_FILES = 200

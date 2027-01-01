@@ -8,6 +8,7 @@ import {
   MAX_TURN_FILES,
   type AgentTurn,
   type FileChange,
+  type KeptReply,
   type RestorePoint,
   type RestorePreview
 } from '../../shared/checkpoint'
@@ -21,6 +22,7 @@ import {
   changesBetween,
   currentStates,
   applySteps,
+  holdsEditsSince,
   planRevert,
   pruneCheckpoints,
   readManifest,
@@ -31,6 +33,7 @@ import {
   type Manifest
 } from './checkpoint'
 import { CaptureBudget } from './capture-budget'
+import { latestPoint, pointsAround } from './restore-span'
 import { splitLines } from '../../shared/lines'
 import { recordsTurns } from '../../shared/sessions'
 
@@ -39,20 +42,6 @@ const MAX_REPLY_CHARS = 300
 const isOpen = (turn: AgentTurn): boolean => turn.endedAt === null
 
 type Ending = Pick<TurnEnd, 'stopReason' | 'error' | 'finalMessage'>
-
-// The newest restore point of a task's records: a record saves its before when it opens, its after
-// when it ends and its revertedTo when it is undone.
-function latestPoint(turns: AgentTurn[]): string | null {
-  let latest: { at: string; id: string } | null = null
-  for (const turn of turns)
-    for (const [at, id] of [
-      [turn.startedAt, turn.before],
-      [turn.endedAt, turn.after],
-      [turn.revertedAt, turn.revertedTo]
-    ] as const)
-      if (at !== null && id !== null && (latest === null || at >= latest.at)) latest = { at, id }
-  return latest?.id ?? null
-}
 
 // Records whose revertedAt a restore set that has not been undone.
 function restoredRecords(turns: AgentTurn[]): Set<string> {
@@ -92,6 +81,7 @@ interface RestoreTarget {
   // Records whose changes the restore undoes, and the labels of the other chats that made them.
   covered: string[]
   chats: string[]
+  kept: KeptReply[]
   sessionId: string
 }
 
@@ -223,9 +213,9 @@ export class AgentTurns {
     point: RestorePoint
   ): Promise<RestorePreview> {
     return this.checkpointWork.run(taskId, async () => {
-      const { task, files, chats } = await this.resolveRestore(taskId, turnId, point)
+      const { task, files, chats, kept } = await this.resolveRestore(taskId, turnId, point)
       const plan = planRevert(files, await currentStates(task.worktreePath, files))
-      return { files, conflicts: 'conflicts' in plan ? plan.conflicts : [], chats }
+      return { files, conflicts: 'conflicts' in plan ? plan.conflicts : [], chats, kept }
     })
   }
 
@@ -276,7 +266,12 @@ export class AgentTurns {
                   after: before
                 })),
                 notCovered: safety.notCovered,
-                restore: { covered, chats, untold: chats }
+                restore: {
+                  from: point === 'before' ? turnId : null,
+                  covered,
+                  chats,
+                  untold: chats
+                }
               })
             )
           })
@@ -297,9 +292,10 @@ export class AgentTurns {
     return latest
   }
 
-  // Everything after the point is undone: the point's own record when restoring to before it, and every
-  // record that ended after the point, including one that started earlier and ran past it. Records
-  // already undone have no changes left to undo.
+  // The span is everything after the point: the point's own record when restoring to before it, and
+  // every record that ended after the point, including one that started earlier and ran past it. Records
+  // already undone have no changes left to undo. The restore undoes the span except the replies whose
+  // edits no point holds.
   private async resolveRestore(
     taskId: string,
     turnId: string,
@@ -322,18 +318,51 @@ export class AgentTurns {
           ? point === 'before'
           : record.endedAt === null || at === null || record.endedAt > at)
     )
+    const undone: AgentTurn[] = []
+    for (const record of span)
+      if (await this.isSaved(task, record, turns, target)) undone.push(record)
+    const kept = span.filter((record) => !undone.includes(record))
     const nameOf = (sessionId: string): string | undefined =>
       state.sessions.find(({ id }) => id === sessionId)?.name
     const own = nameOf(turn.sessionId)
-    const chats = new Set(span.flatMap((record) => [nameOf(record.sessionId), ...record.overlap]))
+    const chats = new Set(undone.flatMap((record) => [nameOf(record.sessionId), ...record.overlap]))
     return {
       task,
       latest,
       files: await changesBetween(task.worktreePath, target, latest),
-      covered: span.map(({ id }) => id),
+      covered: undone.map(({ id }) => id),
       chats: [...chats].filter((name): name is string => name !== undefined && name !== own),
+      kept: kept.map(({ reply, startedAt, sessionId }) => ({
+        reply,
+        startedAt,
+        chat: sessionId === turn.sessionId ? null : (nameOf(sessionId) ?? null)
+      })),
       sessionId: turn.sessionId
     }
+  }
+
+  private async isSaved(
+    task: Task,
+    record: AgentTurn,
+    taskTurns: AgentTurn[],
+    target: Manifest
+  ): Promise<boolean> {
+    if (record.after !== null) return true
+    const { start, next } = pointsAround(record, taskTurns)
+    if (next === null) return false
+    const checkpoints = this.checkpoints(task.id)
+    const after = await readManifest(checkpoints, next)
+    const before = start === null ? null : await readManifest(checkpoints, start)
+    return (
+      after !== null &&
+      holdsEditsSince(
+        task.worktreePath,
+        checkpoints,
+        before ?? target,
+        after,
+        await this.deps.gitEnv(task.projectId)
+      )
+    )
   }
 
   async forget(taskId: string): Promise<void> {

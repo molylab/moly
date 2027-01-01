@@ -326,6 +326,7 @@ export function normalizeState(raw: unknown): AppState {
   for (const turn of state.agentTurns) {
     turn.revertedTo ??= null
     turn.restore ??= null
+    if (turn.restore) turn.restore.from ??= null
   }
   Reflect.deleteProperty(state, 'frontendTurns')
   state.grokUsage ??= []

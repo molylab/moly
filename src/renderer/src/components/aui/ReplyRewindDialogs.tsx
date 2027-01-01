@@ -2,6 +2,7 @@ import {
   FileMinus,
   FilePlus,
   GitFork,
+  Info,
   Lock,
   Pencil,
   RotateCcw,
@@ -9,10 +10,12 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { FileChange, RestorePreview } from '../../../../shared/checkpoint'
-import { errorMessage } from '../../format'
+import type { FileChange, KeptReply, RestorePreview } from '../../../../shared/checkpoint'
+import { shorten } from '../../../../shared/latest-sentence'
+import { errorMessage, messageTimeLabel } from '../../format'
+import { useNow } from '../../hooks'
 import { select } from '../../store'
-import { plural, t } from '../../strings/t'
+import { listNames, plural, t } from '../../strings/t'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { noteView } from './rewind-note'
 import type { RewindTarget } from './use-reply-rewind'
@@ -83,6 +86,27 @@ function FileRows({
   )
 }
 
+function KeptReplies({ kept }: { kept: KeptReply[] }): React.JSX.Element {
+  const now = useNow()
+  const replies = kept.map((entry) => {
+    const { startedAt, chat } = entry
+    const quote = shorten(entry.reply, QUOTE_CHARS)
+    const reply = quote ? t('rewind.quotedReply', { reply: quote }) : t('rewind.noText')
+    const time = messageTimeLabel(startedAt, now)
+    return chat === null
+      ? t('rewind.keptReply', { reply, time })
+      : t('rewind.keptReplyIn', { reply, chat, time })
+  })
+  return (
+    <p className="flex max-h-40 items-start gap-1.5 overflow-y-auto rounded-md border border-dashed border-line-strong px-2.5 py-2 font-medium">
+      <Info className="lucide mt-0.5 size-3.5 flex-none" aria-hidden />
+      <span className="min-w-0 break-words">
+        {t('rewind.kept', { replies: listNames(replies) })}
+      </span>
+    </p>
+  )
+}
+
 function Plan({ preview }: { preview: RestorePreview }): React.JSX.Element {
   if (preview.conflicts.length > 0)
     return (
@@ -100,7 +124,9 @@ function Plan({ preview }: { preview: RestorePreview }): React.JSX.Element {
         <p className="text-xs text-muted">{t('rewind.blockedHint')}</p>
       </>
     )
-  if (preview.files.length === 0) return <p className="text-xs text-muted">{t('rewind.nothing')}</p>
+  const kept = preview.kept.length > 0 && <KeptReplies kept={preview.kept} />
+  if (preview.files.length === 0)
+    return kept || <p className="text-xs text-muted">{t('rewind.nothing')}</p>
   return (
     <>
       <p className="flex items-center gap-2 text-xs text-fg-2">
@@ -122,6 +148,7 @@ function Plan({ preview }: { preview: RestorePreview }): React.JSX.Element {
           {t('rewind.otherChats', { chats: preview.chats.join(', ') })}
         </p>
       )}
+      {kept}
     </>
   )
 }
@@ -205,8 +232,7 @@ export function ForkDialog({
   const offReason = target.rewind.note
     ? noteView(target.rewind.note).text
     : t('rewind.busy', { chats: target.chatName })
-  const line = text?.trim().split('\n')[0] ?? ''
-  const quote = line.length > QUOTE_CHARS ? `${line.slice(0, QUOTE_CHARS)}…` : line
+  const quote = shorten(text?.trim().split('\n')[0] ?? '', QUOTE_CHARS)
   const fork = async (): Promise<void> => {
     if (forked) return select(forked)
     const created = await window.moly.forkSession(target.sessionId, target.turnId)

@@ -248,6 +248,60 @@ export function diffManifests(before: Manifest, after: Manifest): FileChange[] {
   return changes
 }
 
+// Whether the later manifest holds every edit made since the earlier one. Paths ignored only since then
+// may hide some, such as a filled folder added to .gitignore; paths the earlier rules already ignored
+// are in no manifest.
+export async function holdsEditsSince(
+  worktree: string,
+  store: CheckpointStore,
+  start: Manifest,
+  next: Manifest,
+  env: NodeJS.ProcessEnv
+): Promise<boolean> {
+  const wasIgnored = ignoredIn(start)
+  const appeared = next.ignored.filter((path) => !wasIgnored(path))
+  return appeared.length === 0 || ignoredByRulesOf(worktree, store, start, appeared, env)
+}
+
+// Asks Git in an empty repository that has only the manifest's .gitignore files. Rules kept elsewhere,
+// such as .git/info/exclude, are in no manifest, so what they ignore counts as not ignored.
+async function ignoredByRulesOf(
+  worktree: string,
+  store: CheckpointStore,
+  manifest: Manifest,
+  paths: string[],
+  env: NodeJS.ProcessEnv
+): Promise<boolean> {
+  const objectsEnv = await objectEnv(worktree, store, env)
+  const root = await mkdtemp(join(store.dir, '.rules-'))
+  try {
+    const repo = join(root, 'repo')
+    await mkdir(repo)
+    await git(repo, ['init', '-q', '--template='], env)
+    for (const [path, entry] of Object.entries(manifest.entries)) {
+      if (entry.type !== 'file' || !/(?:^|\/)\.gitignore$/.test(path)) continue
+      const rules = await gitBytes(worktree, ['cat-file', 'blob', entry.blob], objectsEnv)
+      await mkdir(dirname(join(repo, path)), { recursive: true })
+      await writeFile(join(repo, path), rules)
+    }
+    // check-ignore fails when nothing matches, so one path always does.
+    const always = `.moly-${randomUUID()}`
+    const excludes = join(root, 'excludes')
+    await writeFile(excludes, `/${always}\n`)
+    // A folder that does not exist matches a rule such as "build/" only through a path inside it.
+    const asked = paths.map((path) => (path.endsWith('/') ? `${path}${always}` : path))
+    const ignored = await gitBytes(
+      repo,
+      ['-c', `core.excludesFile=${excludes}`, 'check-ignore', '-z', '--stdin'],
+      env,
+      [always, ...asked].map((path) => `${path}\0`).join('')
+    )
+    return ignored.toString().split('\0').length - 1 === asked.length + 1
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
 // A file that cannot be read safely counts as changed, so that going back stops at it.
 async function isUntouched(
   worktree: string,

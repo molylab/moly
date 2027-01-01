@@ -32,7 +32,7 @@ export interface Restored {
   restoreId: string
   files: number
   at: string
-  // Undone replies of this chat after the first one.
+  // Undone replies of this chat after the one the banner sits under.
   later: number
 }
 
@@ -62,14 +62,8 @@ export function replyRewind(
   const running = record ? record.endedAt === null : reply.last && chat.status === 'running'
   if (running) return null
   const fork: Action | null = !canFork(chat.agent) ? null : reply.forkable ? 'ready' : 'off'
-  if (record?.revertedAt) {
-    return {
-      ...HIDDEN,
-      fork,
-      note: { kind: 'undone' },
-      restored: restoredAt(record, chat.id, taskTurns)
-    }
-  }
+  const restored = record ? restoredAt(record, chat.id, taskTurns) : null
+  if (record?.revertedAt) return { ...HIDDEN, fork, note: { kind: 'undone' }, restored }
   if (!record?.before)
     return {
       ...HIDDEN,
@@ -80,9 +74,9 @@ export function replyRewind(
   const files = record.tooMany ?? record.files.length
   const others = otherRunningSessions(sessions, chat.taskId, chat.id).map(({ name }) => name)
   if (others.length)
-    return { ...HIDDEN, restore: 'off', fork, note: { kind: 'busy', chats: others } }
-  if (chat.status === 'running') return { ...HIDDEN, fork }
-  return { ...HIDDEN, restore: 'ready', fork, files }
+    return { ...HIDDEN, restore: 'off', fork, note: { kind: 'busy', chats: others }, restored }
+  if (chat.status === 'running') return { ...HIDDEN, fork, restored }
+  return { ...HIDDEN, restore: 'ready', fork, files, restored }
 }
 
 function noPointReason(
@@ -104,19 +98,19 @@ function noPointReason(
     : { why: 'none' }
 }
 
-// The banner of a restore that still holds sits under the earliest of this chat's replies it undid.
+// The banner of a restore that still holds sits under the earliest of this chat's replies it undid, or
+// under the reply it went back to before when that one's own edits stayed.
 function restoredAt(
   record: AgentTurn,
   chatId: string,
   taskTurns: readonly AgentTurn[]
 ): Restored | null {
-  const restore = taskTurns.find(
-    (turn) => turn.revertedAt === null && turn.restore?.covered.includes(record.id)
-  )
-  if (!restore?.restore) return null
-  const covered = new Set(restore.restore.covered)
+  const concerns = ({ restore }: AgentTurn, id: string): boolean =>
+    restore !== null && (restore.from === id || restore.covered.includes(id))
+  const restore = taskTurns.find((turn) => turn.revertedAt === null && concerns(turn, record.id))
+  if (!restore) return null
   const own = taskTurns
-    .filter((turn) => turn.sessionId === chatId && covered.has(turn.id))
+    .filter(({ id, sessionId }) => sessionId === chatId && concerns(restore, id))
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   if (own[0]?.id !== record.id) return null
   return {

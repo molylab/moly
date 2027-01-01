@@ -11,7 +11,8 @@ import { StateStore } from '../../src/main/store'
 import {
   MAX_RECORDS_PER_SESSION,
   MAX_TURN_FILES,
-  type AgentTurn
+  type AgentTurn,
+  type RestorePreview
 } from '../../src/shared/checkpoint'
 import { CAPTURE_TIMEOUT_MS, PAUSE_MS } from '../../src/main/checkpoints/capture-budget'
 import type {
@@ -998,6 +999,205 @@ describe('agent turns', () => {
       await s.turns.undoRestore('task', turnsOf(s)[4].id)
       expect(await s.context('front')).toEqual([])
       expect(await s.context('later')).toEqual([])
+    })
+
+    describe('past a reply whose end was not saved', () => {
+      const reply = async (
+        s: Setup,
+        id: string,
+        write: () => Promise<unknown>,
+        sessionId = 'main'
+      ): Promise<void> => {
+        await s.startBatch(sessionId, id)
+        await write()
+        await s.endBatch(`Reply ${id}.`, sessionId)
+      }
+      const unsaved = (
+        s: Setup,
+        id: string,
+        write: () => Promise<unknown>,
+        sessionId = 'main'
+      ): Promise<void> =>
+        reply(
+          s,
+          id,
+          async () => {
+            await write()
+            vi.spyOn(checkpoint, 'snapshot').mockRejectedValueOnce(
+              new Error(t('checkpoint.changed'))
+            )
+          },
+          sessionId
+        )
+      const pathsOf = (preview: RestorePreview): string[] =>
+        preview.files.map(({ path }) => path).sort()
+      const undone = (s: Setup): string[] =>
+        turnsOf(s).flatMap(({ id, revertedAt }) => (revertedAt === null ? [] : [id]))
+      const restoreOf = (s: Setup): AgentTurn => {
+        const restored = turnsOf(s).find((turn) => turn.restore)
+        if (!restored) throw new Error('Expected a restore record')
+        return restored
+      }
+      const addBuild = async (s: Setup): Promise<void> => {
+        await mkdir(join(s.tree, 'build'))
+        await Promise.all(
+          Array.from({ length: checkpoint.MAX_CHECKPOINT_UNTRACKED + 1 }, (_, i) =>
+            s.put(`build/${i}.js`, '')
+          )
+        )
+      }
+
+      it('the last reply keeps its file, is named, and is not marked as undone; the undo of the restore puts every reply back', async () => {
+        const s = await setup()
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await unsaved(s, 'two', () => s.put('README.md', 'two\n'))
+        const before = turnsOf(s)
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(pathsOf(preview)).toEqual(['a.txt'])
+        expect(preview.kept).toEqual([
+          { reply: 'Reply two.', startedAt: before[1].startedAt, chat: null }
+        ])
+        await s.turns.restoreFiles('task', 'one', 'before')
+        expect(await s.read('a.txt')).toBe('a\n')
+        expect(await s.read('README.md')).toBe('two\n')
+        expect(undone(s)).toEqual(['one'])
+        expect(restoreOf(s).restore).toMatchObject({ covered: ['one'], from: 'one' })
+        expect(await s.context('main')).toEqual([
+          tEnglish('prompts.filesRestored', { files: 'a.txt' })
+        ])
+        await s.turns.undoRestore('task', restoreOf(s).id)
+        expect(await s.read('a.txt')).toBe('one\n')
+        expect(await s.read('README.md')).toBe('two\n')
+        expect(turnsOf(s).slice(0, 2)).toEqual(before)
+      })
+
+      it('a kept reply of another chat is named with that chat, which is not among the undone ones', async () => {
+        const s = await setup()
+        s.store.update((draft) => {
+          byId(draft.sessions, 'front', 'session').name = 'Front'
+        })
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await unsaved(s, 'two', () => s.put('README.md', 'two\n'), 'front')
+        expect(await s.turns.previewRestore('task', 'one', 'before')).toMatchObject({
+          chats: [],
+          kept: [{ reply: 'Reply two.', chat: 'Front' }]
+        })
+      })
+
+      it('a reply between two saved ones is undone, because the next restore point holds its edits', async () => {
+        const s = await setup()
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await unsaved(s, 'two', () => s.put('README.md', 'two\n'))
+        await reply(s, 'three', () => s.put('c.txt', 'c\n'))
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(pathsOf(preview)).toEqual(['README.md', 'a.txt', 'c.txt'])
+        expect(preview.kept).toEqual([])
+        await s.turns.restoreFiles('task', 'one', 'before')
+        expect(await s.read('README.md')).toBe('readme\n')
+        expect(undone(s)).toEqual(['one', 'two', 'three'])
+      })
+
+      it('a last reply with more than 5,000 new files stays once their folder is ignored', async () => {
+        const s = await setup()
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await reply(s, 'two', () => addBuild(s))
+        expect(turnsOf(s)[1].after).toBeNull()
+        await s.put('.gitignore', 'build/\n')
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(preview.kept.map((kept) => kept.reply)).toEqual(['Reply two.'])
+        await s.turns.restoreFiles('task', 'one', 'before')
+        expect(await s.read('a.txt')).toBe('a\n')
+        expect(await s.read('build/0.js')).toBe('')
+        expect(undone(s)).toEqual(['one'])
+      })
+
+      it('a reply whose new files are ignored in the next restore point is kept though its listed file goes back, and the saved one after it is undone', async () => {
+        const s = await setup()
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await reply(s, 'two', async () => {
+          await s.put('README.md', 'two\n')
+          await addBuild(s)
+        })
+        await s.put('.gitignore', 'build/\n')
+        await reply(s, 'three', () => s.put('c.txt', 'c\n'))
+        const before = turnsOf(s)
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(pathsOf(preview)).toEqual(['.gitignore', 'README.md', 'a.txt', 'c.txt'])
+        expect(preview.kept.map((kept) => kept.reply)).toEqual(['Reply two.'])
+        await s.turns.restoreFiles('task', 'one', 'before')
+        expect(await s.read('c.txt')).toBeNull()
+        expect(await s.read('README.md')).toBe('readme\n')
+        expect(await s.read('build/0.js')).toBe('')
+        expect(undone(s)).toEqual(['one', 'three'])
+        await s.turns.undoRestore('task', restoreOf(s).id)
+        expect(turnsOf(s).slice(0, 3)).toEqual(before)
+      })
+
+      it.each([
+        [
+          '.git/info/exclude',
+          (s: Setup) => writeFile(join(s.tree, '.git', 'info', 'exclude'), 'build/\n')
+        ],
+        ['a .gitignore that ignores itself', (s: Setup) => s.put('build/.gitignore', '*\n')]
+      ])('a reply whose new folder is hidden by %s stays', async (_by, hide) => {
+        const s = await setup()
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await unsaved(s, 'two', async () => {
+          await mkdir(join(s.tree, 'build'))
+          await s.put('build/x.js', 'x\n')
+        })
+        await hide(s)
+        await reply(s, 'three', () => s.put('c.txt', 'c\n'))
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(pathsOf(preview)).toEqual(['a.txt', 'c.txt'])
+        expect(preview.kept.map((kept) => kept.reply)).toEqual(['Reply two.'])
+      })
+
+      it.each([
+        ['no ignore rule', 'dist/\n'],
+        ['only an unrelated ignore rule', 'dist/\n*.log\n']
+      ])('a reply that fills an ignored folder and changes %s is undone', async (_what, rules) => {
+        const s = await setup()
+        await s.put('.gitignore', 'dist/\n')
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await unsaved(s, 'two', async () => {
+          await s.put('README.md', 'two\n')
+          await s.put('.gitignore', rules)
+          await mkdir(join(s.tree, 'dist'))
+          await s.put('dist/x.js', 'x\n')
+        })
+        await reply(s, 'three', () => s.put('c.txt', 'c\n'))
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(pathsOf(preview)).toEqual(expect.arrayContaining(['README.md', 'a.txt', 'c.txt']))
+        expect(preview.kept).toEqual([])
+      })
+
+      it('a reply without any earlier point is undone when a later point holds its edits', async () => {
+        const s = await setup()
+        vi.spyOn(checkpoint, 'snapshot').mockRejectedValueOnce(new Error(t('checkpoint.changed')))
+        await s.startBatch('main', 'first')
+        await s.startBatch('front', 'chosen')
+        await s.put('README.md', 'first\n')
+        // A reply that ends in the millisecond the chosen one starts is not after it.
+        while (new Date().toISOString() <= turnsOf(s)[1].startedAt)
+          await new Promise<void>((resolve) => setImmediate(resolve))
+        await s.endBatch('First.', 'main')
+        await s.endBatch('Chosen.', 'front')
+        const preview = await s.turns.previewRestore('task', 'chosen', 'before')
+        expect(pathsOf(preview)).toEqual(['README.md'])
+        expect(preview.kept).toEqual([])
+      })
+
+      it('reverting an earlier reply does not make a later unsaved one count as saved', async () => {
+        const s = await setup()
+        await reply(s, 'one', () => s.put('a.txt', 'one\n'))
+        await reply(s, 'two', () => s.put('c.txt', 'c\n'))
+        await unsaved(s, 'three', () => s.put('README.md', 'three\n'))
+        await s.turns.revert('task', 'two')
+        const preview = await s.turns.previewRestore('task', 'one', 'before')
+        expect(pathsOf(preview)).toEqual(['a.txt'])
+        expect(preview.kept.map((kept) => kept.reply)).toEqual(['Reply three.'])
+      })
     })
   })
 })
