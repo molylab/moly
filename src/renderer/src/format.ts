@@ -154,6 +154,14 @@ export function capitalized(name: string, language: string): string {
   return name.charAt(0).toLocaleUpperCase(language) + name.slice(1)
 }
 
+export function calendarDate(date: Date): string {
+  return date.toLocaleDateString(currentLanguage(), {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  })
+}
+
 export function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(currentLanguage(), {
     hour: '2-digit',

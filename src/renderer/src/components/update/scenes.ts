@@ -4,6 +4,7 @@ import type { MolyItem } from '../../update-card-view'
 import type { Mood } from '../moly/MolyArt'
 import { BathScene, BathTiles } from './BathScene'
 import { LiftCabin, LiftDial } from './LiftScene'
+import { PaperFront, PaperMasthead, PaperMoly } from './PaperScene'
 import { ParcelScene } from './ParcelScene'
 
 export interface SceneProps {
@@ -24,6 +25,8 @@ const MOODS: Record<Exclude<MolyCardState, 'updating'>, Mood> = {
 interface SceneArt {
   updating: Mood
   hover: Record<MolyButton, Mood>
+  // Under the card, seen only where it stands out of it.
+  Behind?: ComponentType<SceneProps>
   // Inside the card, above its text.
   Strip?: ComponentType<SceneProps>
   // Over the card and outside it, counted from the card's top left corner.
@@ -35,6 +38,13 @@ export const SCENES: Record<UpdateScene, SceneArt> = {
     updating: 'surprised',
     hover: { go: 'hopeful', later: 'sad' },
     Over: ParcelScene
+  },
+  paper: {
+    updating: 'hopeful',
+    hover: { go: 'hopeful', later: 'sad' },
+    Behind: PaperMoly,
+    Strip: PaperMasthead,
+    Over: PaperFront
   },
   bath: {
     updating: 'asleep',

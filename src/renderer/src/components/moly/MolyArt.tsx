@@ -4,7 +4,7 @@ export type Mood = 'calm' | 'hopeful' | 'sad' | 'joy' | 'worried' | 'asleep' | '
 type Pose = 'bust' | 'sit' | 'walk'
 
 export const INK = 'var(--moly-outline)'
-const DARK = 'var(--moly-dark)'
+export const DARK = 'var(--moly-dark)'
 const TONGUE = '#f28da2'
 const FUR = { fill: '#fff', stroke: INK, strokeWidth: 3.5 }
 const THIN = { fill: 'none', stroke: INK, strokeWidth: 2 }
@@ -55,6 +55,30 @@ export function MolyHead({
   return (
     <Drawing mood={mood} viewBox="26 20 76 76" {...frame}>
       <Head mood={mood} />
+    </Drawing>
+  )
+}
+
+// Lies over a bust drawn elsewhere and moves with its head.
+export function MolyHeadCover({
+  mood,
+  children
+}: {
+  mood: Mood
+  children: ReactNode
+}): React.JSX.Element {
+  return (
+    <Drawing mood={mood} viewBox="0 0 128 112">
+      <g className="moly-art-head">{children}</g>
+    </Drawing>
+  )
+}
+
+// The feet of the sitting body alone, for a scene that hides the rest of her.
+export function MolyFeet(): React.JSX.Element {
+  return (
+    <Drawing mood="calm" viewBox="40 92 48 14">
+      <Feet />
     </Drawing>
   )
 }
@@ -116,10 +140,14 @@ function Head({ mood, hat }: { mood: Mood; hat?: ReactNode }): React.JSX.Element
       <ellipse cx="79.5" cy="61" rx="4.2" ry="2.6" fill="#f5a8b6" />
       <Eyes mood={mood} />
       <Mouth mood={mood} />
-      <path d="M59 58.5Q64 55.5 69 58.5Q68 63.5 64 64Q60 63.5 59 58.5Z" fill={DARK} />
+      <Nose />
       {hat}
     </g>
   )
+}
+
+export function Nose(): React.JSX.Element {
+  return <path d="M59 58.5Q64 55.5 69 58.5Q68 63.5 64 64Q60 63.5 59 58.5Z" fill={DARK} />
 }
 
 function Eyes({ mood }: { mood: Mood }): React.JSX.Element {
@@ -214,8 +242,24 @@ function Sitting(): React.JSX.Element {
       <path d="M48 104C39 104 34 100 35 95C36 90 42 89 46 92Z" {...FUR} />
       <path d="M80 104C89 104 94 100 93 95C92 90 86 89 82 92Z" {...FUR} />
       <path d="M43 104C38 94 38 80 45 71C52 63 76 63 83 71C90 80 90 94 85 104Z" {...FUR} />
-      <path d="M46 104C45 99 49 96 54 96C59 96 62 99 61 104Z" {...FUR} />
-      <path d="M82 104C83 99 79 96 74 96C69 96 66 99 67 104Z" {...FUR} />
+      <Feet />
+    </>
+  )
+}
+
+function Feet(): React.JSX.Element {
+  return (
+    <>
+      <path
+        className="moly-art-foot-a"
+        d="M46 104C45 99 49 96 54 96C59 96 62 99 61 104Z"
+        {...FUR}
+      />
+      <path
+        className="moly-art-foot-b"
+        d="M82 104C83 99 79 96 74 96C69 96 66 99 67 104Z"
+        {...FUR}
+      />
     </>
   )
 }

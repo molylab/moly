@@ -16,13 +16,14 @@ async function seedUpdateScene(dir: string, scene: UpdateScene): Promise<void> {
   await writeFile(join(dir, 'user-data', 'state.json'), JSON.stringify(state))
 }
 
-// The highest point of the art at rest. The layer's svg boxes are larger than what they draw.
+// The highest point of the art at rest. The layers' svg boxes are larger than what they draw.
 const artTop = (card: Locator): Promise<number> =>
   card
-    .locator('.update-over')
-    .evaluate((layer) =>
+    .locator('.update-behind, .update-over')
+    .locator('path, circle, text')
+    .evaluateAll((shapes) =>
       Math.min(
-        ...[...layer.querySelectorAll('path, circle, text')]
+        ...shapes
           .filter((shape) => shape.checkVisibility({ opacityProperty: true }))
           .map((shape) => shape.getBoundingClientRect().top)
       )

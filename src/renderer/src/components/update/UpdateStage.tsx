@@ -52,6 +52,11 @@ export function UpdateStage({
       aria-label={t('updateCard.title')}
       className={classes.filter(Boolean).join(' ')}
     >
+      {shown?.Behind && (
+        <div className="update-behind" aria-hidden="true">
+          <shown.Behind item={shown.item} mood={mood} />
+        </div>
+      )}
       <div ref={panel} className="update-panel">
         {shown?.Strip && (
           <div className="update-strip" aria-hidden="true">

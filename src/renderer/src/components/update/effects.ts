@@ -16,8 +16,9 @@ export async function leave(
   // Her row must not move: a transform would make it the box its Close button is placed in.
   const animations = alone
     ? [card.animate({ opacity: 0, transform: 'translateY(14px)' }, LEAVE)]
-    : Array.from(card.querySelectorAll('.update-strip, .update-over, .update-moly'), (part) =>
-        part.animate({ opacity: 0 }, LEAVE)
+    : Array.from(
+        card.querySelectorAll('.update-behind, .update-strip, .update-over, .update-moly'),
+        (part) => part.animate({ opacity: 0 }, LEAVE)
       )
   await Promise.all(animations.map(({ finished }) => finished))
   try {

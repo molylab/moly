@@ -90,7 +90,7 @@ function UpdateBody({
   return (
     <>
       <div role="status" className="[overflow-wrap:anywhere]">
-        <p className="text-[15px] leading-[21px] font-semibold">{item.title}</p>
+        <p className="update-title text-[15px] leading-[21px] font-semibold">{item.title}</p>
         {item.line && <p className="mt-[3px] text-[13px] leading-[19px] text-fg-2">{item.line}</p>}
       </div>
       {item.state === 'updating' && (
@@ -145,10 +145,12 @@ function ActionButton({
 function MainChanges({ news }: { news: ChangelogEntry[] }): React.JSX.Element {
   return (
     <>
-      <h2 className="mt-3 text-[13px] leading-[19px] font-semibold">{t('updateCard.whatsNew')}</h2>
+      <h2 className="update-news-title mt-3 text-[13px] leading-[19px] font-semibold">
+        {t('updateCard.whatsNew')}
+      </h2>
       <ul
         lang="en"
-        className="mt-0.5 grid list-disc gap-[3px] pl-3.5 text-[13px] leading-[19px] [overflow-wrap:anywhere] text-fg-2 marker:text-muted"
+        className="update-news mt-0.5 grid list-disc gap-[3px] pl-3.5 text-[13px] leading-[19px] [overflow-wrap:anywhere] text-fg-2 marker:text-muted"
       >
         {mainChanges(news).map((text, index) => (
           <li key={index}>{text}</li>

@@ -4,6 +4,7 @@
 .update-card.is-installed.is-played .moly-art.is-joy :is(.moly-art-ear-left, .moly-art-ear-right) {
   animation: none;
 }
+.update-behind,
 .update-over,
 .update-snore {
   position: absolute;
@@ -42,10 +43,10 @@
   right: 8px;
 }
 .update-card:has(.update-strip) .update-close:hover {
-  background: rgb(255 255 255 / 0.18);
+  background: var(--close-hover, rgb(255 255 255 / 0.18));
 }
 .update-card:has(.update-strip) .update-close .lucide {
-  color: #fff;
+  color: var(--close-color, #fff);
 }
 
 .update-confetti {
@@ -88,7 +89,7 @@
   stroke-linejoin: round;
   animation: update-snore 2.7s ease-in-out 4;
 }
-.update-card.is-asleep :is(.update-strip, .update-over) * {
+.update-card.is-asleep :is(.update-behind, .update-strip, .update-over) * {
   animation-play-state: paused !important;
 }
 /* Nothing plays while the card cannot be seen: an observer still counts it as visible there. */
