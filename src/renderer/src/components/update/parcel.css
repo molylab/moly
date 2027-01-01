@@ -1,0 +1,281 @@
+/* A box falls on the card and Moly pops out of it. --shut closes a flap over the box. */
+.update-parcel {
+  --art-above: 144px;
+  --confetti-at: 0.62s;
+  --snore-x: 44px;
+  --snore-y: -132px;
+}
+.parcel-stage {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 3px);
+  width: 240px;
+  height: 160px;
+  margin-left: -120px;
+}
+.parcel-box,
+.parcel-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.parcel-box {
+  transform-origin: 50% 98%;
+}
+.parcel-well {
+  position: absolute;
+  inset: -90px -20px 3px;
+  overflow: hidden;
+}
+.parcel-moly {
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  width: 106px;
+  margin-left: -53px;
+  transition: transform 0.26s var(--ease);
+}
+.parcel-flap {
+  transition: transform 0.24s var(--ease);
+}
+.parcel-flap.is-left {
+  --shut: matrix(-0.66, -0.164, -0.95, 0.906, 0, 0);
+  transform-origin: -60px -81px;
+}
+.parcel-flap.is-right {
+  --shut: matrix(-0.66, 0.164, 0.95, 0.906, 0, 0);
+  transform-origin: 60px -81px;
+}
+.parcel-flap.is-front {
+  --shut: scale(0.8, -0.97);
+  transform-origin: 0 -74px;
+}
+.parcel-flap.is-back {
+  --shut: scaleY(-0.74);
+  transform-origin: 0 -88px;
+}
+.parcel-paws {
+  transition:
+    transform 0.2s var(--ease),
+    opacity 0.12s;
+}
+.parcel-label {
+  position: absolute;
+  left: 50%;
+  bottom: 19px;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 32px;
+  margin-left: -32px;
+  border: 2px solid var(--moly-outline);
+  border-radius: 4px;
+  background: #fff;
+}
+.parcel-dust {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  width: 56px;
+  opacity: 0;
+}
+.parcel-dust.is-left {
+  left: 62px;
+}
+.parcel-dust.is-right {
+  right: 62px;
+  scale: -1 1;
+}
+.update-parcel .update-confetti {
+  top: -92px;
+}
+
+/* A hover adds its animation after the entrance: with the entrance out of the list, it would play
+   again when the pointer leaves. */
+.update-parcel.is-ready:not(.is-played) {
+  --parcel-landing: parcel-land 0.38s 0.54s var(--ease), parcel-rattle 0.42s 1s ease-in-out;
+}
+.update-parcel.is-ready:not(.is-played) .update-panel {
+  animation:
+    update-rise 220ms var(--ease),
+    parcel-thud 0.3s 0.54s var(--ease);
+}
+.update-parcel.is-ready:not(.is-played) .parcel-stage {
+  animation: parcel-drop 0.44s 0.1s cubic-bezier(0.45, 0, 0.9, 0.6) backwards;
+}
+.update-parcel.is-ready:not(.is-played) .parcel-box {
+  animation: var(--parcel-landing);
+}
+.update-parcel.is-ready:not(.is-played) .parcel-dust {
+  animation: parcel-dust 0.6s 0.54s var(--ease);
+}
+.update-parcel.is-ready:not(.is-played) .parcel-flap {
+  animation: parcel-open 0.5s 1.5s var(--overshoot) backwards;
+}
+.update-parcel.is-ready:not(.is-played) .parcel-moly {
+  animation: parcel-pop 0.62s 1.52s var(--overshoot) backwards;
+}
+.update-parcel.is-ready:not(.is-played) .parcel-paws {
+  animation: parcel-paws 0.3s 1.86s var(--overshoot) backwards;
+}
+.update-parcel.is-ready:not(.is-played) .update-confetti i:nth-child(odd) {
+  animation: update-confetti 1.2s calc(1.54s + var(--piece-delay)) cubic-bezier(0.15, 0.7, 0.4, 1);
+}
+.update-parcel.is-later-hovered .parcel-moly {
+  transform: translateY(38px);
+}
+.update-parcel.is-go-hovered:is(.is-ready, .is-failed) .parcel-box {
+  animation:
+    var(--parcel-landing, none),
+    parcel-wag 0.13s 6 alternate ease-in-out;
+}
+
+.update-parcel.is-updating .parcel-moly {
+  transform: translateY(92px);
+}
+.update-parcel.is-updating .parcel-paws {
+  transform: translateY(12px);
+  opacity: 0;
+}
+.update-parcel.is-updating .parcel-flap {
+  transform: var(--shut);
+  transition-delay: 0.14s;
+}
+.update-parcel.is-updating .parcel-flap:is(.is-front, .is-back) {
+  transition-delay: 0.2s;
+}
+.update-parcel.is-updating .parcel-box {
+  animation: parcel-hop 0.6s 0.5s infinite;
+}
+
+.update-parcel.is-installed:not(.is-played) .parcel-box {
+  animation: parcel-rattle 0.42s 0.1s ease-in-out;
+}
+.update-parcel.is-installed:not(.is-played) .parcel-flap {
+  animation: parcel-open 0.5s 0.58s var(--overshoot) backwards;
+}
+.update-parcel.is-installed:not(.is-played) .parcel-moly {
+  animation: parcel-leap 0.95s 0.6s var(--ease) backwards;
+}
+.update-parcel.is-installed:not(.is-played) .parcel-paws {
+  animation: parcel-paws 0.3s 1.3s var(--overshoot) backwards;
+}
+
+.update-parcel.is-failed .parcel-box {
+  transform: rotate(-5deg);
+  transform-origin: 32% 98%;
+}
+.update-parcel.is-failed:not(.is-later-hovered) .parcel-moly {
+  transform: translateY(9px);
+}
+.update-parcel.is-failed .parcel-flap.is-left {
+  transform: scaleX(0.72) rotate(-16deg);
+}
+.update-parcel.is-failed .parcel-flap.is-right {
+  transform: scaleX(0.8) rotate(24deg);
+}
+.update-parcel.is-asleep .parcel-moly {
+  transform: translateY(10px);
+}
+
+@keyframes parcel-thud {
+  35% {
+    transform: translateY(5px);
+  }
+  70% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes parcel-drop {
+  from {
+    transform: translateY(-560px) rotate(-14deg);
+  }
+}
+@keyframes parcel-land {
+  0% {
+    transform: scale(1.14, 0.8);
+  }
+  45% {
+    transform: scale(0.95, 1.07);
+  }
+  75% {
+    transform: scale(1.03, 0.97);
+  }
+}
+@keyframes parcel-rattle {
+  15%,
+  55% {
+    transform: rotate(-3deg);
+  }
+  35%,
+  75% {
+    transform: rotate(3deg);
+  }
+}
+/* rotate, not transform, so a box that leans stays leaning. */
+@keyframes parcel-wag {
+  from {
+    rotate: -2.6deg;
+  }
+  to {
+    rotate: 2.6deg;
+  }
+}
+@keyframes parcel-open {
+  from {
+    transform: var(--shut);
+  }
+}
+@keyframes parcel-pop {
+  from {
+    transform: translateY(92px);
+  }
+}
+@keyframes parcel-paws {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+@keyframes parcel-leap {
+  0% {
+    transform: translateY(92px);
+  }
+  38% {
+    transform: translateY(-38px);
+  }
+  58% {
+    transform: translateY(4px);
+  }
+  74% {
+    transform: translateY(-12px);
+  }
+}
+@keyframes parcel-dust {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-34px, -6px) scale(1.1);
+  }
+}
+@keyframes parcel-hop {
+  0%,
+  42%,
+  92%,
+  100% {
+    transform: scale(1.05, 0.94);
+  }
+  20% {
+    transform: translateY(-13px) rotate(-4deg);
+  }
+  50% {
+    transform: none;
+  }
+  70% {
+    transform: translateY(-13px) rotate(4deg);
+  }
+}

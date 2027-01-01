@@ -3,8 +3,8 @@ import type { ReactNode, SVGProps } from 'react'
 export type Mood = 'calm' | 'hopeful' | 'sad' | 'joy' | 'worried' | 'asleep' | 'surprised'
 type Pose = 'bust' | 'sit' | 'walk'
 
-const INK = 'var(--moly-outline)'
-const DARK = '#1e2330'
+export const INK = 'var(--moly-outline)'
+const DARK = 'var(--moly-dark)'
 const TONGUE = '#f28da2'
 const FUR = { fill: '#fff', stroke: INK, strokeWidth: 3.5 }
 const THIN = { fill: 'none', stroke: INK, strokeWidth: 2 }

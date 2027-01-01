@@ -58,12 +58,8 @@ export async function expectClearAtWidths(
   }
 }
 
-// The card is out of sight while an agent's question waits in the transcript, and back after it.
-export async function expectHiddenByQuestion(
-  page: Page,
-  card: Locator,
-  sessionId: string
-): Promise<void> {
+// An agent's question waits in the transcript.
+export async function askQuestion(page: Page, sessionId: string): Promise<Locator> {
   await page.evaluate(async (id) => {
     const state = await window.moly.getState()
     await window.moly.updateSpace(state.spaces[0].id, { permissionPolicy: 'ask' })
@@ -71,6 +67,16 @@ export async function expectHiddenByQuestion(
   }, sessionId)
   const question = page.getByRole('group', { name: t('permission.label') })
   await expect(question).toBeVisible()
+  return question
+}
+
+// The card is out of sight while an agent's question waits in the transcript, and back after it.
+export async function expectHiddenByQuestion(
+  page: Page,
+  card: Locator,
+  sessionId: string
+): Promise<void> {
+  const question = await askQuestion(page, sessionId)
   await expect(card).toBeHidden()
   await question.getByRole('button', { name: t('permission.allow') }).click()
   await expect(card).toBeVisible()

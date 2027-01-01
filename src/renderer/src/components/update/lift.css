@@ -1,0 +1,305 @@
+/* Moly is the lift attendant. The dial over the doors shows the old version and the new one. */
+.update-lift {
+  --art-above: 84px;
+  --confetti-at: 0.95s;
+  --snore-x: 36px;
+  --snore-y: 52px;
+}
+/* The app icon's colours, the same in every theme. */
+.update-lift .update-strip {
+  height: 128px;
+  background: linear-gradient(105deg, #061f54 0%, #0b3f8f 45%, #3b63d6 74%, #8a63e6 100%);
+}
+.update-lift .update-strip::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 14px;
+  border-top: 3px solid var(--moly-outline);
+  background: #0a1c4d;
+}
+.lift-frame {
+  position: absolute;
+  left: 50%;
+  bottom: 13px;
+  width: 184px;
+  height: 102px;
+  margin-left: -92px;
+  border: 3px solid var(--moly-outline);
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  background: #1a2447;
+  box-shadow:
+    inset 0 0 0 5px #d5ddf0,
+    inset 0 0 0 7.5px var(--moly-outline);
+  overflow: hidden;
+}
+.lift-cabin {
+  position: absolute;
+  inset: 7px 7px 0;
+  background: linear-gradient(#fff4d4, #ffd994);
+  overflow: hidden;
+}
+.lift-rail {
+  position: absolute;
+  inset: auto 0 26px;
+  height: 5px;
+  background: #c79a55;
+  box-shadow: 0 0 0 1.5px var(--moly-outline);
+}
+.lift-moly {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 112px;
+  margin-left: -56px;
+  transition: transform 0.3s var(--ease);
+}
+.lift-door {
+  position: absolute;
+  top: 7px;
+  bottom: 0;
+  width: 86px;
+  background: linear-gradient(90deg, #b8c4e0, #e6ecfa 42%, #a9b7d8);
+  box-shadow: inset 0 0 0 2px var(--moly-outline);
+  transition: transform 0.42s cubic-bezier(0.6, 0, 0.2, 1);
+}
+.lift-door.is-left {
+  left: 5px;
+  transform: translateX(-90%);
+}
+.lift-door.is-right {
+  right: 5px;
+  transform: translateX(90%);
+}
+/* The window of the door; the light in it is a floor going by. */
+.lift-door::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  width: 17px;
+  height: 52px;
+  border: 2px solid var(--moly-outline);
+  border-radius: 5px;
+  background: #1a2447 linear-gradient(transparent, #ffe9b0 50%, transparent) 0 -60px / 100% 46px
+    no-repeat;
+}
+.lift-door.is-left::after {
+  right: 18px;
+}
+.lift-door.is-right::after {
+  left: 18px;
+}
+.lift-panel {
+  position: absolute;
+  left: calc(50% + 106px);
+  bottom: 38px;
+  display: grid;
+  gap: 5px;
+  padding: 5px;
+  border: 2.5px solid var(--moly-outline);
+  border-radius: 8px;
+  background: #d5ddf0;
+}
+.lift-panel i {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--moly-outline);
+  border-radius: 50%;
+  background: #fff;
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+.update-lift:is(.is-go-hovered, .is-updating) .lift-panel i:first-child {
+  background: #f7c64b;
+  box-shadow: 0 0 10px #f7c64b;
+}
+.lift-spill {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 0;
+  width: 220px;
+  height: 11px;
+  margin-left: -110px;
+  background: linear-gradient(#ffe0a3d9, #ffe0a31a);
+  clip-path: polygon(12% 0, 88% 0, 100% 100%, 0 100%);
+  transition: opacity 0.3s;
+}
+.lift-dial {
+  position: absolute;
+  left: 50%;
+  top: -56px;
+  width: 140px;
+  margin-left: -70px;
+  overflow: visible;
+}
+.lift-floor {
+  fill: var(--moly-dark);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+}
+.lift-needle {
+  transform: rotate(-50deg);
+  transition: transform 0.5s var(--overshoot);
+}
+.lift-lamp {
+  position: absolute;
+  left: 50%;
+  top: -81px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  border: 3px solid var(--moly-outline);
+  border-radius: 50%;
+  background: #fff;
+}
+.update-lift .update-confetti {
+  top: 40px;
+}
+
+.update-lift.is-ready .lift-lamp {
+  top: -67px;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  background: #f7c64b;
+}
+.update-lift.is-ready:not(.is-played) .lift-lamp {
+  animation: lift-ding 0.5s 0.62s;
+}
+.update-lift.is-ready:not(.is-played) .lift-door {
+  animation: lift-open 0.55s 0.72s cubic-bezier(0.6, 0, 0.2, 1) backwards;
+}
+.update-lift.is-ready:not(.is-played) .lift-needle {
+  animation: lift-arrive 0.62s cubic-bezier(0.3, 0.6, 0.4, 1);
+}
+.update-lift.is-ready:not(.is-played) .lift-moly {
+  animation: lift-hello 0.5s 1.05s var(--overshoot) backwards;
+}
+.update-lift.is-ready:not(.is-played) .lift-spill {
+  animation: fadein 0.4s 0.9s backwards;
+}
+.update-lift.is-ready.is-later-hovered .lift-door.is-left {
+  transform: translateX(-32%);
+}
+.update-lift.is-ready.is-later-hovered .lift-door.is-right {
+  transform: translateX(32%);
+}
+.update-lift.is-ready.is-go-hovered .lift-needle {
+  transform: rotate(-34deg);
+}
+
+.update-lift.is-updating .lift-door {
+  transform: none;
+}
+.update-lift.is-updating .lift-door::after {
+  animation: lift-floors 0.5s 0.5s infinite linear;
+}
+.update-lift.is-updating .lift-frame {
+  animation: lift-hum 0.12s 0.45s infinite linear;
+}
+.update-lift.is-updating .lift-needle {
+  transform: rotate(50deg);
+  transition: transform 2.4s 0.45s cubic-bezier(0.5, 0, 0.3, 1);
+}
+.update-lift.is-updating .lift-spill {
+  opacity: 0;
+}
+
+.update-lift.is-installed .lift-needle {
+  transform: rotate(50deg);
+}
+.update-lift.is-installed .lift-lamp {
+  background: #f7c64b;
+}
+.update-lift.is-installed:not(.is-played) .lift-lamp {
+  animation: lift-ding 0.5s 0.45s;
+}
+.update-lift.is-installed:not(.is-played) .lift-door {
+  animation: lift-open 0.5s 0.6s cubic-bezier(0.6, 0, 0.2, 1) backwards;
+}
+.update-lift.is-installed:not(.is-played) .lift-moly {
+  animation: lift-cheer 0.4s 1s 4 var(--ease);
+}
+.update-lift.is-installed:not(.is-played) .lift-spill {
+  animation: fadein 0.4s 0.8s backwards;
+}
+
+.update-lift.is-failed .lift-cabin {
+  border-top: 3px solid var(--moly-outline);
+  transform: translateY(30px);
+}
+.update-lift.is-failed .lift-door.is-left {
+  transform: translateX(-52%) rotate(2deg);
+}
+.update-lift.is-failed .lift-door.is-right {
+  transform: translateX(62%) rotate(-1.5deg);
+}
+.update-lift.is-failed .lift-needle {
+  transform: rotate(12deg);
+  animation: lift-lost 1.6s infinite ease-in-out;
+}
+.update-lift.is-failed .lift-spill {
+  opacity: 0.35;
+}
+.update-lift.is-asleep .lift-moly {
+  transform: translateY(10px);
+}
+
+@keyframes lift-open {
+  from {
+    transform: none;
+  }
+}
+@keyframes lift-arrive {
+  from {
+    transform: rotate(-86deg);
+  }
+}
+@keyframes lift-ding {
+  20%,
+  60% {
+    transform: scale(1.35) rotate(8deg);
+  }
+  40%,
+  80% {
+    transform: scale(1.1) rotate(-8deg);
+  }
+}
+@keyframes lift-hello {
+  from {
+    transform: translateY(24px);
+  }
+}
+@keyframes lift-cheer {
+  40% {
+    transform: translateY(-9px);
+  }
+}
+@keyframes lift-floors {
+  from {
+    background-position: 0 -50px;
+  }
+  to {
+    background-position: 0 56px;
+  }
+}
+@keyframes lift-hum {
+  50% {
+    translate: 0 1px;
+  }
+}
+@keyframes lift-lost {
+  0%,
+  100% {
+    transform: rotate(6deg);
+  }
+  50% {
+    transform: rotate(20deg);
+  }
+}

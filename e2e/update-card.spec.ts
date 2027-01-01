@@ -1,18 +1,85 @@
-import { expect, test } from '@playwright/test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test, type ElectronApplication, type Locator } from '@playwright/test'
 import { defaultState } from '../src/main/store'
 import { t } from '../src/renderer/src/strings/t'
-import { expectClearAtWidths, expectHiddenByQuestion, THERE_AND_BACK } from './card-fixture'
+import { UPDATE_SCENES, type UpdateScene } from '../src/shared/update-scenes'
+import { askQuestion, expectClearAtWidths, THERE_AND_BACK } from './card-fixture'
 import { openFixture, sendEvent, sides } from './frontend-fixture'
 
+// Every other scene of the round was shown, so this one is next.
+async function seedUpdateScene(dir: string, scene: UpdateScene): Promise<void> {
+  const state = defaultState()
+  state.settings.language = 'en'
+  state.updateScenes.shown = UPDATE_SCENES.filter((other) => other !== scene)
+  await mkdir(join(dir, 'user-data'), { recursive: true })
+  await writeFile(join(dir, 'user-data', 'state.json'), JSON.stringify(state))
+}
+
+// The highest point of the art at rest. The layer's svg boxes are larger than what they draw.
+const artTop = (card: Locator): Promise<number> =>
+  card
+    .locator('.update-over')
+    .evaluate((layer) =>
+      Math.min(
+        ...[...layer.querySelectorAll('path, circle, text')]
+          .filter((shape) => shape.checkVisibility({ opacityProperty: true }))
+          .map((shape) => shape.getBoundingClientRect().top)
+      )
+    )
+
+const resize = (app: ElectronApplication, width: number, height: number): Promise<void> =>
+  app.evaluate(
+    ({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height),
+    [width, height]
+  )
+
+const offerUpdate = (app: ElectronApplication): Promise<void> =>
+  sendEvent(app, {
+    type: 'update-ready',
+    update: { shortCommit: 'bbbbbbb', tasks: 3, failure: null }
+  })
+
+for (const scene of UPDATE_SCENES)
+  test(`the ${scene} scene stays whole in the smallest window, and every button in reach`, async () => {
+    const fixture = await openFixture((dir) => seedUpdateScene(dir, scene))
+    const { app, page } = fixture.launched
+    try {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await resize(app, 960, 600)
+      await offerUpdate(app)
+      const card = page.getByRole('region', { name: t('updateCard.title'), exact: true })
+      await expect(card).toHaveClass(new RegExp(`update-${scene} is-ready`))
+      const found = { ...defaultState().cliUpdates.claude, installed: '1.0.0', latest: '1.0.1' }
+      await sendEvent(app, {
+        type: 'cli-updates',
+        status: { updates: { claude: found, codex: found }, running: [], updating: [] }
+      })
+      await expect(card.getByRole('listitem')).toHaveCount(3)
+      await expect
+        .poll(async () => (await sides(card)).top)
+        .toBeGreaterThanOrEqual((await sides(page.locator('.title-bar'))).bottom)
+      expect(await artTop(card)).toBeGreaterThanOrEqual((await sides(card)).top)
+      const later = card.getByRole('button', { name: t('updateCard.later') })
+      await card.getByRole('button', { name: t('updateCard.restart') }).click({ trial: true })
+      await later.first().click({ trial: true })
+      await later.last().scrollIntoViewIfNeeded()
+      await expect(later.last()).toBeInViewport({ ratio: 1 })
+      expect((await sides(card)).bottom).toBeLessThanOrEqual(
+        (await sides(page.locator('.composer'))).top
+      )
+    } finally {
+      await fixture.close()
+    }
+  })
+
 test('the update card takes the corner when it fits and leaves the chat free', async () => {
-  const fixture = await openFixture()
+  const fixture = await openFixture((dir) => seedUpdateScene(dir, 'lift'))
   const { app, page } = fixture.launched
   try {
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 800))
-    await sendEvent(app, {
-      type: 'update-ready',
-      update: { shortCommit: 'bbbbbbb', tasks: 3, failure: null }
-    })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await resize(app, 960, 800)
+    await offerUpdate(app)
     const card = page.getByRole('region', { name: t('updateCard.title'), exact: true })
     await expect(card.getByRole('button', { name: t('updateCard.restart') })).toBeVisible()
     const preview = page.getByRole('region', { name: t('preview.title'), exact: true })
@@ -22,25 +89,8 @@ test('the update card takes the corner when it fits and leaves the chat free', a
     const composer = await sides(page.locator('.composer'))
     expect((await sides(card)).bottom).toBeLessThanOrEqual(composer.top)
 
-    const found = { ...defaultState().cliUpdates.claude, installed: '1.0.0', latest: '1.0.1' }
-    await sendEvent(app, {
-      type: 'cli-updates',
-      status: { updates: { claude: found, codex: found }, running: [], updating: [] }
-    })
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 600))
-    await expect(card.getByRole('listitem')).toHaveCount(3)
-    await expect
-      .poll(async () => (await sides(card)).top)
-      .toBeGreaterThanOrEqual((await sides(page.locator('.title-bar'))).bottom)
-    const last = card.getByRole('button', { name: t('updateCard.later') }).last()
-    await last.scrollIntoViewIfNeeded()
-    await expect(last).toBeInViewport({ ratio: 1 })
-    expect((await sides(card)).bottom).toBeLessThanOrEqual(
-      (await sides(page.locator('.composer'))).top
-    )
-
     // The narrowest chat a wider window leaves beside the preview still holds the whole card.
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1080, 800))
+    await resize(app, 1080, 800)
     await expect
       .poll(async () => (await sides(card)).left - (await sides(page.locator('.chat-foot'))).left)
       .toBeGreaterThanOrEqual(0)
@@ -52,11 +102,34 @@ test('the update card takes the corner when it fits and leaves the chat free', a
     expect(alone.bottom).toBeLessThanOrEqual((await sides(page.locator('.composer'))).top)
 
     await expectClearAtWidths(page, card, THERE_AND_BACK, 1800)
-    await expectHiddenByQuestion(page, card, fixture.sessionId)
 
     await page.evaluate((id) => window.moly.navigatePreview(id, 'about:blank'), fixture.sessionId)
     await expect(preview).toBeVisible()
     await expectClearAtWidths(page, card)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('the entrance waits behind a question and is saved once it was seen', async () => {
+  const fixture = await openFixture((dir) => seedUpdateScene(dir, 'parcel'))
+  const { app, page } = fixture.launched
+  const played = (): Promise<string[] | undefined> =>
+    page.evaluate(async () => (await window.moly.getState()).updateScenes.current?.entrancesPlayed)
+  try {
+    const question = await askQuestion(page, fixture.sessionId)
+    await offerUpdate(app)
+    const card = page.locator('.update-parcel')
+    await expect(card).toBeHidden()
+    await expect(card).toHaveCount(1)
+    const states = await card.evaluate((element) => [
+      ...new Set(element.getAnimations({ subtree: true }).map(({ playState }) => playState))
+    ])
+    expect(states).toEqual(['paused'])
+    expect(await played()).toEqual([])
+    await question.getByRole('button', { name: t('permission.allow') }).click()
+    await expect(card).toBeVisible()
+    await expect.poll(played).toEqual(['ready'])
   } finally {
     await fixture.close()
   }

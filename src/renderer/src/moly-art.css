@@ -1,6 +1,7 @@
-/* How Moly's shared drawing moves, and the outline it is drawn with, the same in both themes. */
+/* How Moly's shared drawing moves, and the colours it is drawn with, the same in both themes. */
 :root {
   --moly-outline: #2b3142;
+  --moly-dark: #1e2330;
 }
 
 .moly-art {

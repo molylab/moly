@@ -15,11 +15,21 @@ import {
 } from '../../shared/types'
 import { entriesBetween, parseChangelog, type ChangelogEntry } from './changelog'
 import { oneLine } from './format'
+import type { GlyphState } from './glyphs'
 import { failedText } from './release-update-view'
 import { checkName } from './self-check-view'
 import { listNames, plural, t } from './strings/t'
 
 export type UpdateState = 'available' | MolyCardState
+
+// One shape per state, so a state reads without its colour; an update on offer has none.
+export const UPDATE_GLYPH: Record<UpdateState, GlyphState | null> = {
+  available: null,
+  ready: null,
+  updating: 'running',
+  installed: 'done',
+  failed: 'error'
+}
 
 export type UpdateAction =
   | { kind: 'update' | 'retry' | 'later'; agent: UpdatableAgent }
@@ -44,6 +54,8 @@ export interface MolyItem extends ItemBase {
   id: 'moly'
   state: MolyCardState
   version: string
+  // The version Moly updates from, null while it is not known.
+  from: string | null
   // What a ready or installed version brings, newest first; empty in every other state and when Moly
   // does not know.
   news: ChangelogEntry[]
@@ -189,10 +201,12 @@ function molyItem({ moly, molyLater, about }: UpdateFacts): MolyItem | null {
   // A restart installs the prepared update over whatever is installed, so that one is offered.
   const version = ready?.shortCommit ?? downloaded?.version ?? installed ?? failure?.version ?? null
   if (version === null) return null
+  const from = about?.version ?? null
   if (restarting) {
     return {
       id: 'moly',
       version,
+      from,
       state: 'updating',
       title: t(restarting === 'quit' ? 'restart.quitting' : 'restart.restarting'),
       line: t('updateCard.savingLine'),
@@ -216,6 +230,7 @@ function molyItem({ moly, molyLater, about }: UpdateFacts): MolyItem | null {
     return {
       id: 'moly',
       version,
+      from,
       state: 'failed',
       title: t('updateCard.failed', { name: t('app.name') }),
       line: checking
@@ -228,6 +243,7 @@ function molyItem({ moly, molyLater, about }: UpdateFacts): MolyItem | null {
   return {
     id: 'moly',
     version,
+    from,
     state: 'ready',
     title: ready
       ? plural('orchestrator.selfUpdate.ready', ready.tasks, { version })
@@ -249,6 +265,7 @@ function updatedItem({ ranRelease, about, molyLater }: UpdateFacts): MolyItem | 
   return {
     id: 'moly',
     version,
+    from: ranRelease.updatedFrom,
     state: 'installed',
     title: t('updateCard.updated', { version }),
     line: t('updateCard.updatedLine'),

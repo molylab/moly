@@ -363,6 +363,16 @@ describe('what a Moly version brings', () => {
     expect(versions(items({ moly: offered(null), about: about('0.1.2') })[0])).toEqual([])
   })
 
+  it('names the version it updates from, before the restart and after it', () => {
+    const from = (facts: Partial<UpdateFacts>): string | null | undefined => {
+      const [item] = items(facts)
+      return item?.id === 'moly' ? item.from : undefined
+    }
+    expect(from({ moly: offered(null), about: about('0.1.2') })).toBe('0.1.2')
+    expect(from({ moly: offered(null) })).toBeNull()
+    expect(from({ ranRelease: updated, about: about('0.1.4') })).toBe('0.1.2')
+  })
+
   it('lists every version since the one it was updated from, once updated', () => {
     const [item] = items({ ranRelease: updated, about: about('0.1.4') })
     expect(item).toMatchObject({

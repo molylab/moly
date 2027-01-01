@@ -1,24 +1,25 @@
 import { X } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppState } from '../../../shared/types'
 import { countChanges, mainChanges, type ChangelogEntry } from '../changelog'
-import type { GlyphState } from '../glyphs'
 import { useAbout, useReleaseUpdate } from '../hooks'
 import { pauseOffscreen } from '../offscreen-motion'
 import { openSettings, run, useMoly } from '../store'
 import { plural, t, type StringKey } from '../strings/t'
 import {
+  UPDATE_GLYPH,
   updateItems,
   type AgentItem,
   type MolyItem,
   type MolyUpdate,
   type UpdateAction,
-  type UpdateItem,
-  type UpdateState
+  type UpdateItem
 } from '../update-card-view'
 import { AgentLogo } from './AgentLogo'
-import { MolyPeek } from './MolyPeek'
 import { StatusGlyph } from './StatusGlyph'
+import { leave } from './update/effects'
+import type { MolyButton } from './update/scenes'
+import { UpdateStage } from './update/UpdateStage'
 import { WhatsNewDialog } from './WhatsNewDialog'
 
 const LABEL: Record<UpdateAction['kind'], StringKey> = {
@@ -32,23 +33,23 @@ const LABEL: Record<UpdateAction['kind'], StringKey> = {
   'later-moly': 'updateCard.later'
 }
 
-function perform(action: UpdateAction): void {
+async function perform(action: UpdateAction): Promise<unknown> {
   switch (action.kind) {
     case 'update':
     case 'retry':
-      return run(window.moly.updateCli(action.agent))
+      return window.moly.updateCli(action.agent)
     case 'later':
-      return run(window.moly.postponeCliUpdate(action.agent))
+      return window.moly.postponeCliUpdate(action.agent)
     case 'check':
-      return run(window.moly.runSelfCheck())
+      return window.moly.runSelfCheck()
     case 'see-failed':
       return openSettings('about', null, null, 'self-check')
     case 'restart':
-      return run(window.moly.softRestart())
+      return window.moly.softRestart()
     case 'retry-moly':
-      return run(window.moly.retryMolyUpdate())
+      return window.moly.retryMolyUpdate()
     case 'later-moly':
-      return run(window.moly.postponeMolyUpdate(action.offer))
+      return window.moly.postponeMolyUpdate(action.offer)
   }
 }
 
@@ -75,20 +76,15 @@ function useMolyUpdate(): MolyUpdate {
   return { ready: null, installed: null, restarting: null, ...known, release }
 }
 
-// One shape per state, so a state reads without its colour; an update on offer has none.
-const GLYPH: Record<UpdateState, GlyphState | null> = {
-  available: null,
-  ready: null,
-  updating: 'running',
-  installed: 'done',
-  failed: 'error'
-}
-
 function UpdateBody({
   item,
+  onAction = perform,
+  onHover,
   children
 }: {
   item: UpdateItem
+  onAction?: (action: UpdateAction) => Promise<unknown>
+  onHover?: (button: MolyButton | null) => void
   children?: ReactNode
 }): React.JSX.Element {
   return (
@@ -103,17 +99,46 @@ function UpdateBody({
       {children}
       <div className="mt-3.5 flex flex-wrap gap-2 empty:hidden">
         {item.actions.map((action) => (
-          <button
+          <ActionButton
             key={action.kind}
-            type="button"
-            className={LABEL[action.kind] === 'updateCard.later' ? 'btn' : 'btn btn-primary'}
-            onClick={() => perform(action)}
-          >
-            {t(LABEL[action.kind])}
-          </button>
+            action={action}
+            onClick={() => run(onAction(action))}
+            onHover={onHover}
+          />
         ))}
       </div>
     </>
+  )
+}
+
+function ActionButton({
+  action,
+  onClick,
+  onHover
+}: {
+  action: UpdateAction
+  onClick: () => void
+  onHover?: (button: MolyButton | null) => void
+}): React.JSX.Element {
+  const later = action.kind === 'later' || action.kind === 'later-moly'
+  const enter = (): void => onHover?.(later ? 'later' : 'go')
+  const exit = (): void => onHover?.(null)
+  // A button that goes away under the pointer sends no event.
+  useEffect(() => () => onHover?.(null), [onHover])
+  return (
+    <button
+      type="button"
+      className={later ? 'btn' : 'btn btn-primary'}
+      onClick={onClick}
+      onPointerEnter={enter}
+      onPointerLeave={exit}
+      onFocus={({ currentTarget }) => {
+        if (currentTarget.matches(':focus-visible')) enter()
+      }}
+      onBlur={exit}
+    >
+      {t(LABEL[action.kind])}
+    </button>
   )
 }
 
@@ -133,38 +158,42 @@ function MainChanges({ news }: { news: ChangelogEntry[] }): React.JSX.Element {
   )
 }
 
-// In both rows the title says what the picture shows, so the picture is hidden from screen readers.
 function MolyRow({
   item,
   alone,
+  onHover,
+  onLeave,
   onShowChanges
 }: {
   item: MolyItem
   // Beside agent rows only the link shows, so the card stays short.
   alone: boolean
+  onHover: (button: MolyButton | null) => void
+  onLeave: (answer: () => Promise<unknown>) => Promise<unknown>
   onShowChanges: () => void
 }): React.JSX.Element {
   const changes = countChanges(item.news)
-  const glyph = GLYPH[item.state]
   return (
-    <div className="relative">
-      <div className="update-scene" aria-hidden="true">
-        <MolyPeek state={item.state} />
-        <span className="update-say">{glyph ? <StatusGlyph state={glyph} /> : item.version}</span>
-      </div>
+    <div className="update-moly">
       {item.state === 'installed' && (
         <button
           type="button"
-          className="icon-btn absolute top-2 right-2 hover:bg-[rgba(255,255,255,0.18)] [&_.lucide]:text-[#fff]"
+          className="icon-btn update-close"
           aria-label={t('common.close')}
           title={t('common.close')}
-          onClick={() => run(window.moly.closeMolyUpdatedCard())}
+          onClick={() => run(onLeave(() => window.moly.closeMolyUpdatedCard()))}
         >
           <X />
         </button>
       )}
       <div className="p-4">
-        <UpdateBody item={item}>
+        <UpdateBody
+          item={item}
+          onHover={onHover}
+          onAction={(action) =>
+            action.kind === 'later-moly' ? onLeave(() => perform(action)) : perform(action)
+          }
+        >
           {changes > 0 && (
             <>
               {alone && <MainChanges news={item.news} />}
@@ -185,7 +214,7 @@ function MolyRow({
 
 function AgentRow({ item }: { item: AgentItem }): React.JSX.Element {
   const { closed } = item
-  const glyph = GLYPH[item.state]
+  const glyph = UPDATE_GLYPH[item.state]
   return (
     <div className="flex gap-3.5 p-4">
       <span className="update-mark" aria-hidden="true">
@@ -230,33 +259,42 @@ export function UpdateCard({ state }: { state: AppState }): React.JSX.Element {
     ranRelease: state.ranRelease,
     about
   })
-  const molyVersion = items.find((item) => item.id === 'moly')?.version
+  const card = useRef<HTMLElement>(null)
+  const [hovered, setHovered] = useState<MolyButton | null>(null)
+  const molyItem = items.find((item) => item.id === 'moly') ?? null
+  const alone = items.length === 1
+  const leaveMoly = (answer: () => Promise<unknown>): Promise<unknown> =>
+    card.current ? leave(card.current, alone, answer) : answer()
+  const molyVersion = molyItem?.version
   useEffect(() => {
     if (molyVersion !== undefined) run(window.moly.showUpdateScene(molyVersion))
   }, [molyVersion])
-  const restartable = items.some(
-    (item) => item.id === 'moly' && item.state === 'ready' && item.version === reading?.version
-  )
+  const restartable = molyItem?.state === 'ready' && molyVersion === reading?.version
   return (
     <>
       {items.length > 0 && (
-        <section aria-label={t('updateCard.title')} className="update-card">
-          <ul>
-            {items.map((item) => (
-              <li key={item.id} className="border-t border-line first:border-t-0">
-                {item.id === 'moly' ? (
-                  <MolyRow
-                    item={item}
-                    alone={items.length === 1}
-                    onShowChanges={() => setReading(item)}
-                  />
-                ) : (
-                  <AgentRow item={item} />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <UpdateStage
+          card={card}
+          item={molyItem}
+          current={state.updateScenes.current}
+          hovered={hovered}
+        >
+          {items.map((item) => (
+            <li key={item.id} className="border-t border-line first:border-t-0">
+              {item.id === 'moly' ? (
+                <MolyRow
+                  item={item}
+                  alone={alone}
+                  onHover={setHovered}
+                  onLeave={leaveMoly}
+                  onShowChanges={() => setReading(item)}
+                />
+              ) : (
+                <AgentRow item={item} />
+              )}
+            </li>
+          ))}
+        </UpdateStage>
       )}
       {reading && (
         <WhatsNewDialog
@@ -266,7 +304,7 @@ export function UpdateCard({ state }: { state: AppState }): React.JSX.Element {
             restartable
               ? () => {
                   setReading(null)
-                  perform({ kind: 'restart' })
+                  run(perform({ kind: 'restart' }))
                 }
               : null
           }
