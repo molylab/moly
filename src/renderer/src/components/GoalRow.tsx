@@ -1,5 +1,5 @@
 import { Flag, X } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useState, type Ref } from 'react'
 import { goalToggle, hasGoalControls } from '../../../shared/goal'
 import type { GoalAction, Session } from '../../../shared/types'
 import { agentName, goalStatsOf, type GoalStat } from '../format'
@@ -10,10 +10,20 @@ const FRAME =
   'mb-1.5 flex h-8 items-center gap-2 rounded-md border border-line pr-1.5 pl-2.5 text-xs'
 
 // Every action runs agent work or an agent call, so each waits for main's answer.
-export function GoalRow({ session }: { session: Session }): React.JSX.Element {
+// Stays mounted while it renders nothing, so a typed goal survives Cancel.
+export function GoalRow({
+  session,
+  formOpen,
+  inputRef,
+  onClose
+}: {
+  session: Session
+  formOpen: boolean
+  inputRef: Ref<HTMLInputElement>
+  onClose: () => void
+}): React.JSX.Element | null {
   const { goal } = session
   const agent = agentName(session.agent)
-  const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -31,7 +41,7 @@ export function GoalRow({ session }: { session: Session }): React.JSX.Element {
     )
   }
 
-  if (editing) {
+  if (formOpen) {
     return (
       <form
         aria-label={t('goal.label')}
@@ -39,13 +49,14 @@ export function GoalRow({ session }: { session: Session }): React.JSX.Element {
         onSubmit={(event) => {
           event.preventDefault()
           perform({ type: 'set', objective: draft }, () => {
-            setEditing(false)
+            onClose()
             setDraft('')
           })
         }}
       >
         <Flag className="lucide size-3.5 flex-none text-muted" />
         <input
+          ref={inputRef}
           autoFocus
           aria-label={t('goal.setLabel', { agent })}
           className="input h-6 min-w-0 flex-1 border-0 bg-transparent px-0 focus:shadow-none"
@@ -53,34 +64,20 @@ export function GoalRow({ session }: { session: Session }): React.JSX.Element {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') setEditing(false)
+            if (event.key === 'Escape') onClose()
           }}
         />
         <button type="submit" className="btn btn-primary" disabled={busy || !draft.trim()}>
           {t('goal.save')}
         </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={busy}
-          onClick={() => setEditing(false)}
-        >
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
           {t('common.cancel')}
         </button>
       </form>
     )
   }
 
-  if (!goal) {
-    return (
-      <div className="mb-1.5 flex h-8 items-center">
-        <button type="button" className="btn btn-ghost pl-2.5" onClick={() => setEditing(true)}>
-          <Flag />
-          {t('goal.set')}
-        </button>
-      </div>
-    )
-  }
+  if (!goal) return null
 
   const toggle = goalToggle(session.agent, goal.status)
   const stats: GoalStat[] = goalStatsOf(goal)

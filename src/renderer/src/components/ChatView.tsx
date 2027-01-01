@@ -8,7 +8,7 @@ import {
   type AppendMessage,
   type ThreadMessageLike
 } from '@assistant-ui/react'
-import { Copy, History } from 'lucide-react'
+import { Copy, Flag, History } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   givesWorkToOrchestrator,
@@ -150,6 +150,8 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
     }
   }, [sessionId])
   const canSteer = useMoly((store) => store.steering[sessionId] ?? false)
+  const [goalFormOpen, setGoalFormOpen] = useState(false)
+  const goalInput = useRef<HTMLInputElement>(null)
   const session = state.sessions.find(({ id }) => id === sessionId)
   const task = state.tasks.find(({ id }) => id === session?.taskId)
   const project = projectOfSession(state, session) ?? null
@@ -234,6 +236,8 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
   useEffect(() => bindDraft(sessionId, runtime.thread.composer), [runtime, sessionId])
 
   if (!session || !task) return null
+  // The orchestrator's goals are its own; a session goal there would read as one.
+  const offersGoal = !task.orchestratorHome
   const otherSessions = warned ? otherRunningSessions(state.sessions, task.id, sessionId) : []
   const [beforeName, afterName] = t('chat.anotherAgent', { name: '\0' }).split('\0')
   const agent = agentName(session.agent)
@@ -375,8 +379,14 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
               <SwitchBanner state={state} session={session} />
               <LocalMergeBar state={state} session={session} task={task} />
               <LocalMergeFixLine session={session} task={task} />
-              {/* The orchestrator's goals are its own; a session goal there would read as one. */}
-              {!task.orchestratorHome && <GoalRow key={`goal:${sessionId}`} session={session} />}
+              {offersGoal && (
+                <GoalRow
+                  session={session}
+                  formOpen={goalFormOpen}
+                  inputRef={goalInput}
+                  onClose={() => setGoalFormOpen(false)}
+                />
+              )}
               <SkillFlowLine session={session} />
               <QueueList
                 key={`queue:${sessionId}`}
@@ -461,6 +471,22 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
                   openSettings('config', space?.id ?? null, project?.id ?? null)
                 }}
               >
+                {offersGoal && !session.goal && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={t('goal.set')}
+                    title={t('goal.set')}
+                    aria-expanded={goalFormOpen}
+                    onClick={() => {
+                      setGoalFormOpen(true)
+                      // Already mounted when the form is open, so autoFocus does not run again.
+                      goalInput.current?.focus()
+                    }}
+                  >
+                    <Flag />
+                  </button>
+                )}
                 <ModelPicker
                   sessionId={sessionId}
                   agent={session.agent}
