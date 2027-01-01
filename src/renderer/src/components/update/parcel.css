@@ -99,7 +99,7 @@
 .update-parcel.is-ready:not(.is-played) .update-panel {
   animation:
     update-rise 220ms var(--ease),
-    parcel-thud 0.3s 0.54s var(--ease);
+    update-thud 0.3s 0.54s var(--ease);
 }
 .update-parcel.is-ready:not(.is-played) .parcel-stage {
   animation: parcel-drop 0.44s 0.1s cubic-bezier(0.45, 0, 0.9, 0.6) backwards;
@@ -179,14 +179,6 @@
   transform: translateY(10px);
 }
 
-@keyframes parcel-thud {
-  35% {
-    transform: translateY(5px);
-  }
-  70% {
-    transform: translateY(-1px);
-  }
-}
 @keyframes parcel-drop {
   from {
     transform: translateY(-560px) rotate(-14deg);

@@ -3,6 +3,7 @@ import type { MolyCardState, UpdateScene } from '../../../../shared/update-scene
 import type { MolyItem } from '../../update-card-view'
 import type { Mood } from '../moly/MolyArt'
 import { BathScene, BathTiles } from './BathScene'
+import { LevelScene, LevelTurf } from './LevelScene'
 import { LiftCabin, LiftDial } from './LiftScene'
 import { PaperFront, PaperMasthead, PaperMoly } from './PaperScene'
 import { ParcelScene } from './ParcelScene'
@@ -45,6 +46,12 @@ export const SCENES: Record<UpdateScene, SceneArt> = {
     Behind: PaperMoly,
     Strip: PaperMasthead,
     Over: PaperFront
+  },
+  level: {
+    updating: 'hopeful',
+    hover: { go: 'hopeful', later: 'sad' },
+    Strip: LevelTurf,
+    Over: LevelScene
   },
   bath: {
     updating: 'asleep',

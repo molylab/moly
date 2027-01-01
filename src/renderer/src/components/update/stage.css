@@ -98,6 +98,14 @@
   animation-play-state: paused !important;
 }
 
+@keyframes update-thud {
+  35% {
+    transform: translateY(5px);
+  }
+  70% {
+    transform: translateY(-1px);
+  }
+}
 @keyframes update-confetti {
   0% {
     opacity: 1;

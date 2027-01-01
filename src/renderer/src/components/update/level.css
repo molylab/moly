@@ -1,0 +1,310 @@
+/* The card is a platform from a game. --level-x is where Moly's middle is, from the card's left edge. */
+.update-level {
+  --art-above: 164px;
+  --confetti-at: 0.75s;
+  --snore-x: calc(var(--level-x) - 50% + 28px);
+  --snore-y: -86px;
+  --close-color: var(--muted);
+  --close-hover: var(--fill-2);
+}
+.update-level .update-strip {
+  height: 14px;
+}
+/* The turf is too low to hold Close, so it stays in Moly's row and scrolls with it. */
+.update-level .update-moly {
+  position: relative;
+}
+.update-level .update-close {
+  top: 2px;
+}
+.level-turf {
+  height: 100%;
+  background:
+    radial-gradient(circle at 50% 0, #7cc79a 6.5px, var(--moly-outline) 7px 9px, transparent 9.6px)
+      0 4px / 15px 12px repeat-x,
+    linear-gradient(#a9e0bd 2.5px, #7cc79a 2.5px 5px, transparent 5px);
+}
+.level-tufts {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% - 4px);
+  width: 100%;
+  height: 20px;
+}
+.level-block {
+  position: absolute;
+  right: 55px;
+  bottom: calc(100% + 106px);
+  width: 76px;
+  transition: translate 0.35s var(--overshoot);
+}
+.level-bump {
+  position: relative;
+}
+.level-bump > svg {
+  display: block;
+}
+.level-mark {
+  position: absolute;
+  inset: 0 0 2px;
+  display: grid;
+  place-items: center;
+}
+.level-coins {
+  position: absolute;
+  left: 50%;
+  top: 0;
+}
+.level-coins svg {
+  position: absolute;
+  width: 20px;
+  margin: -10px;
+  overflow: visible;
+  opacity: 0;
+  animation: level-coin 0.66s infinite ease-out backwards;
+}
+.level-moly {
+  position: absolute;
+  left: -49px;
+  bottom: calc(100% - 7px);
+  width: 98px;
+  translate: var(--level-x);
+  transform-origin: 50% 96%;
+}
+.level-moly.is-left .moly-art {
+  scale: -1 1;
+}
+/* Mirrored with her, her eyes would turn away from the pointer. */
+.level-moly.is-left .moly-art:not(.is-sad, .is-worried) .moly-art-look {
+  transform: translate(calc(var(--moly-look-x, 0) * -3px), calc(var(--moly-look-y, 0) * 2.4px));
+}
+.level-moly.is-walking .moly-art {
+  animation: level-trot 0.17s infinite alternate ease-in-out;
+}
+.level-moly.is-walking .moly-art-leg-a {
+  animation: level-leg 0.17s infinite alternate ease-in-out;
+}
+.level-moly.is-walking .moly-art-leg-b {
+  animation: level-leg 0.17s infinite alternate-reverse ease-in-out;
+}
+.level-dizzy {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+}
+.level-dizzy svg {
+  position: absolute;
+  width: 17px;
+  margin: -8px;
+  overflow: visible;
+  animation: level-orbit 2.1s infinite linear;
+}
+.level-dizzy svg:nth-child(1) {
+  transform: translate(34px, 0) scale(0.9);
+}
+.level-dizzy svg:nth-child(2) {
+  transform: translate(-24px, 5px) scale(1.05);
+}
+.level-dizzy svg:nth-child(3) {
+  transform: translate(-14px, -8px) scale(0.7);
+}
+.update-level .update-confetti {
+  top: -120px;
+}
+
+.update-level:is(.is-ready, .is-updating) .level-bump {
+  animation: level-float 2.8s ease-in-out infinite alternate;
+}
+.update-level.is-ready:not(.is-played) .update-panel {
+  animation:
+    update-rise 220ms var(--ease),
+    update-thud 0.28s 1.06s var(--ease);
+}
+.update-level.is-ready:not(.is-played) .level-block {
+  animation: level-drop 0.7s 0.12s var(--overshoot) backwards;
+}
+.update-level.is-ready:not(.is-played) .level-moly {
+  animation:
+    level-leap 0.72s 0.34s backwards,
+    level-land 0.3s 1.06s var(--ease);
+}
+.update-level.is-ready.is-go-hovered .level-block {
+  translate: 0 11px;
+}
+
+.level-moly.is-knocking {
+  animation: level-jump 0.66s infinite;
+}
+.update-level .level-block.is-knocked .level-bump {
+  animation: level-bump 0.66s infinite;
+}
+
+.update-level.is-installed {
+  --snore-x: 28px;
+  --snore-y: -152px;
+}
+.update-level.is-installed .level-block {
+  right: auto;
+  left: 50%;
+  bottom: calc(100% - 5px);
+  width: 92px;
+  margin-left: -46px;
+}
+.update-level.is-installed .level-moly {
+  left: calc(50% - 49px);
+  bottom: calc(100% + 59px);
+  translate: none;
+}
+.update-level.is-installed:not(.is-played) .update-panel {
+  animation:
+    update-rise 220ms var(--ease),
+    update-thud 0.28s 0.42s var(--ease);
+}
+.update-level:is(.is-installed, .is-failed):not(.is-played) .level-block {
+  animation: level-fall 0.42s cubic-bezier(0.5, 0, 0.9, 0.6) backwards;
+}
+.update-level.is-installed:not(.is-played) .level-bump {
+  transform-origin: 50% 100%;
+  animation: level-land 0.3s 0.42s var(--ease);
+}
+.update-level.is-installed:not(.is-played) .level-moly {
+  animation:
+    level-fall 0.5s 0.28s cubic-bezier(0.4, 0, 0.8, 0.7) backwards,
+    level-land 0.3s 0.78s var(--ease),
+    level-cheer 0.42s 1.1s 3 var(--ease);
+}
+
+.update-level.is-failed .level-block {
+  right: 62px;
+  bottom: calc(100% - 9px);
+  rotate: 9deg;
+}
+.update-level.is-failed .level-bump {
+  filter: saturate(0.45) brightness(0.92);
+}
+/* Beside the crack. */
+.update-level.is-failed .level-mark {
+  padding-right: 22px;
+}
+
+@keyframes level-float {
+  from {
+    transform: translateY(3px);
+  }
+  to {
+    transform: translateY(-4px);
+  }
+}
+@keyframes level-leg {
+  from {
+    transform: rotate(26deg);
+  }
+  to {
+    transform: rotate(-26deg);
+  }
+}
+@keyframes level-trot {
+  to {
+    transform: translateY(-2.5px);
+  }
+}
+@keyframes level-orbit {
+  0%,
+  100% {
+    transform: translate(34px, 0) scale(0.9);
+  }
+  25% {
+    transform: translate(0, 9px) scale(1.2);
+  }
+  50% {
+    transform: translate(-34px, 0) scale(0.9);
+  }
+  75% {
+    transform: translate(0, -9px) scale(0.6);
+  }
+}
+@keyframes level-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-150px);
+  }
+}
+@keyframes level-leap {
+  0% {
+    transform: translate(340px, 30px) rotate(24deg);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1);
+  }
+  50% {
+    transform: translate(150px, -96px) rotate(-4deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.5);
+  }
+}
+@keyframes level-land {
+  0% {
+    transform: scale(1.12, 0.84);
+  }
+  50% {
+    transform: scale(0.96, 1.05);
+  }
+}
+@keyframes level-jump {
+  0%,
+  100% {
+    transform: none;
+  }
+  14% {
+    transform: scale(1.12, 0.84);
+    animation-timing-function: cubic-bezier(0.1, 0.6, 0.4, 1);
+  }
+  42% {
+    transform: translateY(-42px) scale(0.95, 1.06);
+  }
+  48% {
+    transform: translateY(-40px) scale(1.04, 0.95);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.5);
+  }
+  78% {
+    transform: none;
+  }
+  86% {
+    transform: scale(1.1, 0.88);
+  }
+}
+@keyframes level-bump {
+  0%,
+  40%,
+  76%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+  66% {
+    transform: translateY(2px);
+  }
+}
+@keyframes level-coin {
+  0%,
+  40% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  48% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--coin-x), -54px) scale(1.1) rotate(90deg);
+  }
+}
+@keyframes level-fall {
+  from {
+    transform: translateY(-420px);
+  }
+}
+@keyframes level-cheer {
+  40% {
+    transform: translateY(-20px);
+  }
+}

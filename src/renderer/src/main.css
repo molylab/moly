@@ -8,6 +8,7 @@
 @import './components/update/stage.css';
 @import './components/update/parcel.css';
 @import './components/update/paper.css';
+@import './components/update/level.css';
 @import './components/update/bath.css';
 @import './components/update/lift.css';
 @config '../../../tailwind.config.js';
