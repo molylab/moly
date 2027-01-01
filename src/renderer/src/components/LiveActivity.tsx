@@ -1,81 +1,100 @@
-import { pauseOffscreen } from '../offscreen-motion'
+import { ChevronRight } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
-import type { Activity } from '../live-activity'
+import type { AgentKind } from '../../../shared/types'
+import type { StepsArgs } from '../chat-thread'
 import { durationLabel } from '../format'
-import { StatusGlyph } from './StatusGlyph'
-import { Markdown } from './aui/markdown'
+import type { Activity } from '../live-activity'
+import { pauseOffscreen } from '../offscreen-motion'
+import { shownSteps, stepCount } from '../steps-summary'
 import { t } from '../strings/t'
+import { ReplyName } from './aui/ReplyName'
+import { useFoldOpen } from './aui/step-folds'
+import { StepList } from './aui/ToolSteps'
+import { StatusGlyph } from './StatusGlyph'
 
 export function LiveActivity({
   activity,
-  startedAt
+  startedAt,
+  steps = [],
+  agent
 }: {
   activity: Activity | null
-  startedAt?: string
+  startedAt: string
+  steps?: StepsArgs['steps']
+  // Named above the line while the reply has no message of its own to carry the name.
+  agent?: AgentKind
 }): React.JSX.Element | null {
-  const [mountedAt, setMountedAt] = useState(Date.now)
-  const [now, setNow] = useState(Date.now)
-  const [expanded, setExpanded] = useState<string | null>(null)
-  const thoughtId = useId()
-  const active = activity !== null
-  useEffect(() => {
-    if (!active) return
-    return watchClock((now, initial) => {
-      setNow(now)
-      if (initial) setMountedAt(now)
-    })
-  }, [active, startedAt])
+  const listId = useId()
+  const [open, setOpen] = useFoldOpen(steps.map(({ id }) => id))
   if (!activity) return null
-  const start = startedAt ? Date.parse(startedAt) : mountedAt
-  const seconds = Number.isFinite(start) ? Math.max(0, Math.floor((now - start) / 1000)) : 0
-  const retry = activity.retry
-  const open = activity.itemId !== undefined && expanded === activity.itemId
+  const { label, retry } = activity
+  const shown = shownSteps(steps)
+  const count = stepCount(steps)
+  const line = (
+    <>
+      <StatusGlyph state={retry ? 'warning' : 'running'} />
+      <span className={`min-w-0 truncate ${retry || open ? 'text-fg-2' : 'live-activity-text'}`}>
+        {label}
+      </span>
+      {retry?.count && <span className="flex-none whitespace-nowrap text-fg-2">{retry.count}</span>}
+      {shown.length > 0 && (
+        <span className="flex flex-none items-center gap-1 whitespace-nowrap">
+          {count && `· ${count}`}
+          <ChevronRight className={`lucide size-3.5 ${open ? 'rotate-90' : ''}`} />
+        </span>
+      )}
+      <Clock startedAt={startedAt} waited={retry !== undefined} />
+    </>
+  )
   return (
     <div
       ref={pauseOffscreen}
-      role="status"
       data-live-activity
-      title={retry?.title}
-      className="min-w-0 text-xs text-muted"
+      className={`flex min-w-0 flex-col gap-2.5 ${agent ? '' : '-mt-1.5'}`}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <StatusGlyph state={retry ? 'warning' : 'running'} />
-        {activity.thought ? (
-          <button
-            type="button"
-            className={`min-w-0 truncate text-left ${open ? '' : 'live-activity-text'}`}
-            aria-expanded={open}
-            aria-controls={thoughtId}
-            onClick={() => setExpanded(open ? null : (activity.itemId ?? null))}
-          >
-            {activity.label}
-          </button>
-        ) : (
-          <span className={`min-w-0 truncate ${retry ? 'text-fg-2' : 'live-activity-text'}`}>
-            {activity.label}
-          </span>
-        )}
-        {retry?.count && (
-          <span className="flex-none whitespace-nowrap text-fg-2">{retry.count}</span>
-        )}
-        <span className="num ml-auto flex-none whitespace-nowrap">
-          {retry ? t('chat.retryWaited', { time: durationLabel(seconds) }) : durationLabel(seconds)}
-        </span>
-      </div>
-      {open && activity.thought && (
-        <div
-          id={thoughtId}
-          className="mt-1 max-h-[50vh] min-w-0 overflow-y-auto [overflow-wrap:anywhere]"
-        >
-          <Markdown text={activity.thought} />
+      {agent && <ReplyName agent={agent} />}
+      <div className="min-w-0 text-xs text-muted">
+        <div role="status" title={retry?.title}>
+          {shown.length > 0 ? (
+            <button
+              type="button"
+              className="flex min-h-[26px] w-full min-w-0 items-center gap-2 text-left"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen(!open)}
+            >
+              {line}
+            </button>
+          ) : (
+            <div className="flex min-h-[26px] min-w-0 items-center gap-2">{line}</div>
+          )}
         </div>
-      )}
+        {open && shown.length > 0 && (
+          <div id={listId} className="mt-1.5">
+            <StepList steps={shown} />
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
-function watchClock(update: (now: number, initial: boolean) => void): () => void {
-  update(Date.now(), true)
-  const timer = setInterval(() => update(Date.now(), false), 1000)
-  return () => clearInterval(timer)
+// Ticks on its own, so an opened list is not rendered again every second.
+function Clock({ startedAt, waited }: { startedAt: string; waited: boolean }): React.JSX.Element {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const tick = (): void => setNow(Date.now())
+    tick()
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [startedAt])
+  const start = Date.parse(startedAt)
+  const time = durationLabel(
+    Number.isFinite(start) ? Math.max(0, Math.floor((now - start) / 1000)) : 0
+  )
+  return (
+    <span className="num ml-auto flex-none whitespace-nowrap">
+      {waited ? t('chat.retryWaited', { time }) : time}
+    </span>
+  )
 }

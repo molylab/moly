@@ -424,6 +424,7 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     toolInterrupted: 'Перервано',
     steps: { one: '{count} крок', few: '{count} кроки', many: '{count} кроків' },
     stepsSummary: '{steps} · {duration}',
+    stepNow: 'зараз',
     composerLabel: 'Повідомлення',
     hiddenRemoved: {
       one: 'Видалено {count} прихований символ',

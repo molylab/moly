@@ -1,5 +1,5 @@
 import { QuickReplies } from './QuickReplies'
-import { liveActivity } from '../live-activity'
+import { liveActivity, liveWork } from '../live-activity'
 import { LiveActivity } from './LiveActivity'
 import type { SessionConfigOption } from '@agentclientprotocol/sdk'
 import {
@@ -67,6 +67,7 @@ import { Composer, type ChipActions } from './aui/Composer'
 import { useMenuSkills } from '../use-menu-skills'
 import { Disclosure } from './Disclosure'
 import { MediaSession } from './aui/media-session'
+import { StepFoldsContext, useStepFolds } from './aui/step-folds'
 import { Thread } from './aui/Thread'
 import { ErrorBanner } from './ErrorBanner'
 import { BackgroundStrip } from './BackgroundStrip'
@@ -163,12 +164,9 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
   const [convert] = useState(threadConverter)
   const transient = useMoly((store) => store.liveActivities[sessionId])
   const activity = liveActivity(session, items, requests.length > 0, transient, state)
-  // Keep the memo key independent of the activity object passed to the live component.
-  const liveItemId = activity?.itemId === undefined ? undefined : String(activity.itemId)
-  const chat = useMemo(
-    () => interleaveLines(convert(items, liveItemId), lines),
-    [convert, items, liveItemId, lines]
-  )
+  const chat = useMemo(() => interleaveLines(convert(items), lines), [convert, items, lines])
+  const work = activity && liveWork(session, items, chat)
+  const stepFolds = useStepFolds(work?.steps)
   const openFolds = useMoly((store) => store.openFolds[sessionId]) ?? NO_FOLDS
   const now = useNow()
   const kind = task?.orchestratorHome ? 'orchestrator' : 'session'
@@ -258,90 +256,96 @@ function Chat(props: ChatViewProps): React.JSX.Element | null {
           )}
           {find && <ChatFindBar find={find} />}
           <MediaSession.Provider value={sessionId}>
-            <Thread
-              chatTextSize={state.settings.chatTextSize}
-              liveActivityVisible={activity !== null}
-              onToggleFold={onToggleFold}
-              handoverFile={session.handoverFile}
-              orchestratorGoalSessionId={
-                givesWorkToOrchestrator(state, session) ? sessionId : undefined
-              }
-              before={
-                <>
-                  {session.handoverFile && (
-                    <HandoverCard
-                      key={session.handoverFile}
-                      file={session.handoverFile}
-                      readOnly={!isLiveSession(session)}
-                    />
-                  )}
-                  {messages.length === 0 && empty}
-                </>
-              }
-              agent={session.agent}
-              streaming={session.status === 'running' && requests.length === 0}
-            >
-              {state.pendingPrompts
-                .filter(
-                  (prompt) =>
-                    prompt.sessionId === sessionId &&
-                    prompt.status === 'queued' &&
-                    prompt.process === 'handover' &&
-                    !activity
-                )
-                .map((prompt) => (
-                  <Disclosure key={prompt.id} label={t('chat.handoverWriting')}>
-                    <p>{prompt.text}</p>
-                  </Disclosure>
+            <StepFoldsContext value={stepFolds}>
+              <Thread
+                chatTextSize={state.settings.chatTextSize}
+                liveActivityVisible={activity !== null}
+                onToggleFold={onToggleFold}
+                handoverFile={session.handoverFile}
+                orchestratorGoalSessionId={
+                  givesWorkToOrchestrator(state, session) ? sessionId : undefined
+                }
+                before={
+                  <>
+                    {session.handoverFile && (
+                      <HandoverCard
+                        key={session.handoverFile}
+                        file={session.handoverFile}
+                        readOnly={!isLiveSession(session)}
+                      />
+                    )}
+                    {messages.length === 0 && empty}
+                  </>
+                }
+                agent={session.agent}
+                streaming={session.status === 'running' && requests.length === 0}
+              >
+                {state.pendingPrompts
+                  .filter(
+                    (prompt) =>
+                      prompt.sessionId === sessionId &&
+                      prompt.status === 'queued' &&
+                      prompt.process === 'handover' &&
+                      !activity
+                  )
+                  .map((prompt) => (
+                    <Disclosure key={prompt.id} label={t('chat.handoverWriting')}>
+                      <p>{prompt.text}</p>
+                    </Disclosure>
+                  ))}
+                <SkillRequests key={sessionId} sessionId={sessionId} agent={agent} />
+                <SecretRequests key={`secrets:${sessionId}`} sessionId={sessionId} agent={agent} />
+                {requests.map((open, index) => (
+                  <PermissionCard
+                    key={open.requestId}
+                    request={open}
+                    agent={agent}
+                    kind={session.agent}
+                    policy={session.policy}
+                    running={runningPolicies[session.id]}
+                    space={space}
+                    shortcuts={index === 0}
+                  />
                 ))}
-              <SkillRequests key={sessionId} sessionId={sessionId} agent={agent} />
-              <SecretRequests key={`secrets:${sessionId}`} sessionId={sessionId} agent={agent} />
-              {requests.map((open, index) => (
-                <PermissionCard
-                  key={open.requestId}
-                  request={open}
-                  agent={agent}
-                  kind={session.agent}
-                  policy={session.policy}
-                  running={runningPolicies[session.id]}
-                  space={space}
-                  shortcuts={index === 0}
+                {helpers.flatMap(({ session: child, label }) =>
+                  allRequests
+                    .filter((open) => open.sessionId === child.id)
+                    .map((open) => (
+                      <PermissionCard
+                        key={open.requestId}
+                        request={open}
+                        agent={helperLabel(label, child.agent)}
+                        kind={child.agent}
+                        policy={child.policy}
+                        running={runningPolicies[child.id]}
+                        space={space}
+                        shortcuts={false}
+                      />
+                    ))
+                )}
+                {space && isLiveSession(session) && <LimitCard session={session} space={space} />}
+                {isLiveSession(session) && <QuitWorkCard session={session} />}
+                {session.waitingForConnection && (
+                  <div
+                    role="status"
+                    className="flex items-center gap-2.5 text-[11px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+                  >
+                    {t('chat.waitingForConnection')}
+                  </div>
+                )}
+                {stopped && !session.limitHit && (
+                  <ErrorCard key={`error:${session.id}`} session={session} message={stopped} />
+                )}
+                <LiveActivity
+                  activity={activity}
+                  startedAt={
+                    activity?.startedAt ?? transient?.turnStartedAt ?? session.lastActiveAt
+                  }
+                  steps={work?.steps}
+                  agent={work?.unnamed ? session.agent : undefined}
                 />
-              ))}
-              {helpers.flatMap(({ session: child, label }) =>
-                allRequests
-                  .filter((open) => open.sessionId === child.id)
-                  .map((open) => (
-                    <PermissionCard
-                      key={open.requestId}
-                      request={open}
-                      agent={helperLabel(label, child.agent)}
-                      kind={child.agent}
-                      policy={child.policy}
-                      running={runningPolicies[child.id]}
-                      space={space}
-                      shortcuts={false}
-                    />
-                  ))
-              )}
-              {space && isLiveSession(session) && <LimitCard session={session} space={space} />}
-              {isLiveSession(session) && <QuitWorkCard session={session} />}
-              {session.waitingForConnection && (
-                <div
-                  role="status"
-                  className="flex items-center gap-2.5 text-[11px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
-                >
-                  {t('chat.waitingForConnection')}
-                </div>
-              )}
-              {stopped && !session.limitHit && (
-                <ErrorCard key={`error:${session.id}`} session={session} message={stopped} />
-              )}
-              <LiveActivity
-                activity={activity}
-                startedAt={activity?.startedAt ?? transient?.turnStartedAt ?? session.lastActiveAt}
-              />
-            </Thread>
+              </Thread>
+            </StepFoldsContext>
           </MediaSession.Provider>
           {session.removing ? (
             <div className="chat-foot mx-auto w-full max-w-[720px] flex-none px-6 pb-4">

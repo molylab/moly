@@ -1,10 +1,10 @@
-import { threadConverter } from '../../src/renderer/src/chat-thread'
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChatItem } from '../../src/shared/types'
-import { liveActivity } from '../../src/renderer/src/live-activity'
+import { threadConverter } from '../../src/renderer/src/chat-thread'
+import { liveActivity, liveWork, type LiveWork } from '../../src/renderer/src/live-activity'
 import { LiveActivity } from '../../src/renderer/src/components/LiveActivity'
 import { ChatView } from '../../src/renderer/src/components/ChatView'
 import { apply, useMoly } from '../../src/renderer/src/store'
@@ -170,13 +170,15 @@ it('shows the warning triangle, the count outside the truncated label and the ti
   const activity = liveActivity(session, [user], false, {
     retry: { kind: 'rate_limited', attempt: 2, maxAttempts: 10, since }
   })
-  const view = render(createElement(LiveActivity, { activity, startedAt: activity?.startedAt }))
+  const view = render(createElement(LiveActivity, { activity, startedAt: since }))
   const line = view.container.querySelector('[data-live-activity]')
   expect(line?.querySelector('.glyph-spin')).toBeNull()
   expect(line?.querySelector('svg')?.getAttribute('aria-label')).toBe('Warning')
   expect(line?.querySelector('.truncate')?.textContent).toBe('Rate limited · retrying')
   expect(line?.textContent).toBe('Rate limited · retrying(2/10)waited 14s')
-  expect(line?.getAttribute('title')).toBe('Rate limited · retrying (2/10)')
+  expect(line?.querySelector('[role="status"]')?.getAttribute('title')).toBe(
+    'Rate limited · retrying (2/10)'
+  )
   act(() => vi.advanceTimersByTime(65000))
   expect(line?.textContent).toContain('waited 1m 19s')
   view.rerender(
@@ -187,7 +189,7 @@ it('shows the warning triangle, the count outside the truncated label and the ti
   )
   expect(view.container.textContent).toContain('Claude is thinking…')
   expect(view.container.textContent).not.toContain('waited')
-  view.rerender(createElement(LiveActivity, { activity: null }))
+  view.rerender(createElement(LiveActivity, { activity: null, startedAt: start }))
   expect(vi.getTimerCount()).toBe(0)
   view.unmount()
 })
@@ -211,35 +213,201 @@ it('shows an animated mark and elapsed turn time, preserves it across activity c
   view.unmount()
 })
 
-it('places one line at the chat bottom, shows the latest thought once, then its Markdown when opened', async () => {
+const reply = (id: string, text: string): ChatItem => ({
+  kind: 'agent',
+  id,
+  turnId: 'turn',
+  content: [{ type: 'text', text }]
+})
+const done: ChatItem = {
+  ...tool,
+  status: 'completed',
+  completedAt: '2026-11-14T12:00:49.000Z',
+  output: 'levels ready'
+}
+const failed: ChatItem = { ...done, id: 'failed', title: 'npm test', status: 'failed' }
+
+function openChat(items: ChatItem[]): {
+  container: HTMLElement
+  line: () => Element | null
+  show: (items: ChatItem[]) => Promise<void>
+  finish: () => void
+} {
   const state = defaultState()
   state.tasks = [taskOf('task')]
   state.sessions = [session]
-  useMoly.setState({ chats: { s: [user, thought] } })
+  useMoly.setState({ chats: { s: items }, liveActivities: { s: { turnStartedAt: start } } })
   const view = render(createElement(ChatView, { state, sessionId: 's' }))
-  const line = view.container.querySelector('[data-live-activity]')
-  expect(line?.parentElement?.lastElementChild).toBe(line)
-  expect(view.container.textContent?.match(/Latest sentence\./g)).toHaveLength(1)
-  expect(button(view.container, 'Latest sentence.').className).toContain('truncate')
-  await click(button(view.container, 'Latest sentence.'))
-  expect(view.container.querySelector('.chat-markdown')?.textContent).toBe(
-    'First idea. Latest sentence.'
+  return {
+    container: view.container,
+    line: () => view.container.querySelector('[data-live-activity]'),
+    show: (next) => act(async () => useMoly.setState({ chats: { s: next } })),
+    finish: () =>
+      view.rerender(
+        createElement(ChatView, {
+          state: { ...state, sessions: [{ ...session, status: 'idle' }] },
+          sessionId: 's'
+        })
+      )
+  }
+}
+
+const expanded = (root: Element | null): (string | null | undefined)[] =>
+  [...(root?.querySelectorAll('[aria-expanded="true"]') ?? [])].map((toggle) => toggle.textContent)
+
+it('folds the work since the last text into the one line at the chat bottom', async () => {
+  const chat = openChat([user])
+  expect(chat.line()?.parentElement?.lastElementChild).toBe(chat.line())
+  expect(chat.line()?.textContent).toBe('ClaudeClaude is thinking…0s')
+  expect(chat.line()?.querySelector('button')).toBeNull()
+
+  await chat.show([user, thought])
+  expect(chat.container.textContent?.match(/Latest sentence\./g)).toHaveLength(1)
+  expect(chat.line()?.textContent).toBe('Latest sentence.0s')
+  await click(button(chat.container, 'Latest sentence.0s'))
+  expect(chat.line()?.textContent).toContain('First idea. Latest sentence.')
+
+  await chat.show([user, thought, done])
+  expect(chat.container.querySelectorAll('.glyph-spin')).toHaveLength(1)
+  expect(chat.line()?.textContent).toMatch(
+    /^Claude is thinking…· 1 step0sFirst idea\. Latest sentence\..*levels ready/
   )
-  await act(async () => useMoly.setState({ chats: { s: [user, thought, tool] } }))
-  expect(view.container.textContent?.match(/Compute wave levels/g)).toHaveLength(1)
-  await act(async () =>
-    useMoly.setState({ chats: { s: [user, thought, { ...tool, status: 'completed' }] } })
+  expect([...chat.container.querySelectorAll('.who')].map((who) => who.textContent)).toEqual([
+    'You',
+    'Claude'
+  ])
+  await click(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  expect(chat.container.textContent).not.toContain('First idea.')
+})
+
+it('keeps an opened list and its opened step through the text that follows and the end', async () => {
+  const work = [user, thought, done]
+  const chat = openChat(work)
+  await click(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  await click(button(chat.container, 'Compute wave levelslevels ready49s'))
+  await chat.show([...work, reply('a', 'Found it.')])
+  expect(chat.line()?.textContent).toBe('Writing a reply…0s')
+  expect(expanded(chat.container)).toEqual(['1 step · 49s', 'Compute wave levelslevels ready49s'])
+
+  await chat.show([...work, reply('a', 'Found it.'), { ...done, id: 'next' }])
+  expect(chat.line()?.textContent).toBe('Claude is thinking…· 1 step0s')
+  expect(expanded(chat.line())).toEqual([])
+  chat.finish()
+  expect(chat.line()).toBeNull()
+  expect(expanded(chat.container)).toHaveLength(2)
+})
+
+it('keeps the list open when its first step fails and moves to a row of its own', async () => {
+  const chat = openChat([user, tool, { ...tool, id: 'second', title: 'Second' }])
+  await click(button(chat.container, 'Running: Second· 2 steps0s'))
+  await chat.show([user, { ...failed, id: tool.id }, { ...tool, id: 'second', title: 'Second' }])
+  expect(expanded(chat.line())).toEqual(['Running: Second· 1 step0s'])
+  expect(chat.line()?.textContent).not.toContain('npm test')
+  expect(chat.container.textContent).toContain('npm test')
+})
+
+it('keeps every parallel call in the one open list when one between them fails', async () => {
+  const third: ChatItem = { ...tool, id: 'third', title: 'Third' }
+  const chat = openChat([user, tool, { ...tool, id: failed.id }, third])
+  await click(button(chat.container, 'Running: Third· 3 steps0s'))
+  await chat.show([user, tool, failed, third])
+  expect(expanded(chat.container)).toEqual(['Running: Third· 2 steps0s'])
+  expect(chat.line()?.textContent).toMatch(/Compute wave levels.*Third/)
+  expect(chat.line()?.textContent).not.toContain('npm test')
+  await chat.show([user, done, failed, third])
+  expect(expanded(chat.container)).toEqual(['1 step · 49s', 'Running: Third· 1 step0s'])
+})
+
+it('keeps the opened list outside the announced line and still while the clock ticks', async () => {
+  const chat = openChat([user, done])
+  await click(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  const status = chat.line()?.querySelector('[role="status"]')
+  expect(status?.textContent).not.toContain('levels ready')
+  const changed: Node[] = []
+  const observer = new MutationObserver((records) =>
+    changed.push(...records.map(({ target }) => target))
   )
-  expect(view.container.querySelector('[data-live-activity]')?.textContent).toContain(
-    'Claude is thinking…'
-  )
-  view.rerender(
-    createElement(ChatView, {
-      state: { ...state, sessions: [{ ...session, status: 'idle' }] },
-      sessionId: 's'
+  observer.observe(chat.container, { subtree: true, childList: true, characterData: true })
+  await act(async () => vi.advanceTimersByTime(1000))
+  observer.disconnect()
+  expect(changed).toHaveLength(1)
+  expect(status?.contains(changed[0])).toBe(true)
+})
+
+it('keeps the work before a steering message above it, with the name once over each part', async () => {
+  const steer: ChatItem = {
+    ...user,
+    id: 'steer',
+    content: [{ type: 'text', text: 'Check the docs too' }]
+  }
+  const chat = openChat([user, done])
+  await click(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  await chat.show([user, done, steer])
+  expect(expanded(chat.container)).toEqual(['1 step · 49s'])
+  expect(chat.line()?.textContent).toBe('ClaudeClaude is thinking…0s')
+  await chat.show([user, done, steer, { ...done, id: 'next' }])
+  expect(expanded(chat.container)).toEqual(['1 step · 49s'])
+  expect(chat.line()?.textContent).toBe('Claude is thinking…· 1 step0s')
+})
+
+it('keeps the step counter beside the retry state', () => {
+  const chat = openChat([user, done])
+  act(() =>
+    useMoly.setState({
+      liveActivities: {
+        s: { retry: { kind: 'rate_limited', attempt: 2, maxAttempts: 10, since: start } }
+      }
     })
   )
-  expect(view.container.querySelector('[data-live-activity]')).toBeNull()
+  expect(chat.line()?.querySelector('svg')?.getAttribute('aria-label')).toBe('Warning')
+  expect(chat.line()?.textContent).toBe('Rate limited · retrying(2/10)· 1 stepwaited 0s')
+})
+
+it('leaves the media of a live step in the message', async () => {
+  const loadMedia = vi.fn().mockResolvedValue({ src: 'moly-media://clip.mp4' })
+  mockMoly({
+    getOptions: vi.fn().mockResolvedValue([]),
+    getSessionIdentity: vi.fn().mockResolvedValue(null),
+    loadMedia
+  })
+  const made: ChatItem = {
+    ...done,
+    media: [{ kind: 'video', url: 'https://cdn.higgsfield.ai/clip.mp4' }]
+  }
+  const chat = openChat([user, made])
+  await act(async () => {})
+  const video = chat.container.querySelector('video')
+  expect(video).not.toBeNull()
+  expect(chat.line()?.contains(video)).toBe(false)
+  expect(chat.line()?.textContent).toContain('· 1 step')
+  await chat.show([user, made, reply('a', 'Here it is.')])
+  expect(chat.container.querySelector('video')).toBe(video)
+  expect(loadMedia).toHaveBeenCalledTimes(1)
+})
+
+it('takes only the work the running reply ends with', () => {
+  const work = (items: ChatItem[], over: Partial<typeof session> = {}): LiveWork | undefined =>
+    liveWork({ ...session, ...over }, items, threadConverter()(items))
+  const ids = (items: ChatItem[]): string[] | undefined => work(items)?.steps?.map(({ id }) => id)
+  const end: ChatItem = { kind: 'turn-end', id: 'end', turnId: 'turn', stopReason: 'end_turn' }
+  const notice: ChatItem = { kind: 'notice', id: 'n', turnId: null, text: 'Task stopped' }
+
+  expect(ids([user, reply('a', 'Text'), thought, done])).toEqual(['thought', 'tool'])
+  expect(ids([user, done, reply('a', 'Text')])).toBeUndefined()
+  expect(ids([user, done, failed])).toBeUndefined()
+  expect(ids([user, done, notice])).toEqual(['tool'])
+  expect(ids([user, tool, failed])).toEqual(['tool'])
+  const third = { ...tool, id: 'third' }
+  expect(ids([user, tool, failed, third])).toEqual(['tool', 'third'])
+  expect(ids([user, tool, failed, { ...done, id: 'third' }])).toEqual(['tool', 'third'])
+  expect(ids([user, done, failed, third])).toEqual(['third'])
+  expect(ids([user, tool, failed, reply('a', 'Text')])).toBeUndefined()
+  expect(work([user, done, { ...user, id: 'steer' }])).toEqual({ unnamed: true })
+  expect(work([user, done, end])).toEqual({ unnamed: false, steps: undefined })
+  expect(work([user, done, end, { ...user, id: 'u2', turnId: 'next' }])).toEqual({ unnamed: true })
+  expect(work([user, done], { status: 'idle' })).toBeUndefined()
+  expect(work([])).toEqual({ unnamed: true })
+  expect(work([{ ...user, origin: 'compact' }, done])).toBeUndefined()
 })
 
 it('keeps the reply once and hides the live line behind a permission request', () => {
@@ -255,15 +423,14 @@ it('keeps the reply once and hides the live line behind a permission request', (
           id: 'a',
           turnId: 'turn',
           content: [{ type: 'text', text: 'The answer streams here.' }]
-        }
+        },
+        done
       ]
     }
   })
   const view = render(createElement(ChatView, { state, sessionId: 's' }))
   expect(view.container.textContent?.match(/The answer streams here\./g)).toHaveLength(1)
-  expect(view.container.querySelector('[data-live-activity]')?.textContent).toContain(
-    'Writing a reply…'
-  )
+  expect(view.container.querySelector('[data-live-activity]')?.textContent).toContain('· 1 step')
   act(() =>
     useMoly.setState({
       requests: [
@@ -283,6 +450,7 @@ it('keeps the reply once and hides the live line behind a permission request', (
   )
   expect(view.container.querySelector('[data-live-activity]')).toBeNull()
   expect(view.container.textContent).toContain('wants to run a command')
+  expect(button(view.container, '1 step · 49s')).toBeDefined()
 })
 
 it('uses the original turn start when reopening the chat and resets for a new turn', () => {
@@ -322,16 +490,6 @@ it('shows only the live compact progress label', () => {
   expect(view.container.textContent).not.toContain('writing the handover')
 })
 
-it('preserves completed message identity when a parallel tool is hidden in the middle', () => {
-  const convert = threadConverter()
-  const older: ChatItem = { kind: 'agent', id: 'older', turnId: 'older', content: [] }
-  const items = [older, user, tool, { ...tool, id: 'parallel' }]
-  const before = convert(items)
-  const after = convert(items, tool.id)
-  expect(after[0]).toBe(before[0])
-  expect(after).toEqual(threadConverter()(items, tool.id))
-  expect(convert(items)[0]).toBe(before[0])
-})
 it('shows startup in the live line', () => {
   expect(liveActivity(session, [], false, { startingSince: start })?.label).toBe(
     'Claude is starting…'
@@ -464,31 +622,18 @@ it('shows switching before reconnecting when both are active', () => {
   expect(view.container.textContent).not.toContain('Reconnecting…')
 })
 
-it('pulses tool and folded thought text while working and stops when expanded or finished', async () => {
-  const view = render(
-    createElement(LiveActivity, { activity: liveActivity(session, [tool], false) })
-  )
-  expect(view.container.querySelector('.live-activity-text')?.textContent).toBe(
+it('pulses the label while working and stops when the list is open or the reply ends', async () => {
+  const chat = openChat([user, tool])
+  expect(chat.container.querySelector('.live-activity-text')?.textContent).toBe(
     'Running: Compute wave levels'
   )
-  view.rerender(createElement(LiveActivity, { activity: liveActivity(session, [thought], false) }))
-  const toggle = button(view.container, 'Latest sentence.')
-  expect(toggle.classList.contains('live-activity-text')).toBe(true)
-  expect(toggle.classList.contains('truncate')).toBe(true)
-  await click(toggle)
-  expect(toggle.classList.contains('live-activity-text')).toBe(false)
-  expect(toggle.classList.contains('truncate')).toBe(true)
-  expect(view.container.querySelector('.chat-markdown')?.textContent).toBe(
-    'First idea. Latest sentence.'
+  await click(button(chat.container, 'Running: Compute wave levels· 1 step0s'))
+  expect(chat.container.querySelector('.live-activity-text')).toBeNull()
+  expect(chat.container.querySelector('.truncate')?.textContent).toBe(
+    'Running: Compute wave levels'
   )
-  view.rerender(
-    createElement(LiveActivity, {
-      activity: liveActivity({ ...session, status: 'idle' }, [thought], false)
-    })
-  )
-  expect(view.container.querySelector('.live-activity-text')).toBeNull()
-  expect(view.container.querySelector('[role="status"]')).toBeNull()
-  expect(vi.getTimerCount()).toBe(0)
+  chat.finish()
+  expect(chat.container.querySelector('.live-activity-text')).toBeNull()
 })
 
 it('uses theme text with an opacity-only pulse and stops animations for reduced motion', () => {
@@ -513,8 +658,7 @@ it('names a long wait using current session names without a Running prefix', () 
   }
   expect(liveActivity(session, [user, waiting], false, {}, names)).toMatchObject({
     label: 'Waiting for Orchestrator · molylab',
-    startedAt: start,
-    itemId: tool.id
+    startedAt: start
   })
   names.sessions[0].name = 'Renamed'
   expect(liveActivity(session, [user, waiting], false, {}, names)?.label).toBe(

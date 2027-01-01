@@ -1,5 +1,7 @@
+import type { ThreadMessageLike } from '@assistant-ui/react'
 import type { ChatItem, Session, LiveSessionActivity, ProviderRetry } from '../../shared/types'
 import { textOf } from '../../shared/content'
+import { isRunning, trailingSteps, type MessageMetadata, type StepsArgs } from './chat-thread'
 import { agentName } from './format'
 import { toolTitle, type ToolNames } from './tool-title'
 import { toolResult } from './tool-result'
@@ -9,8 +11,6 @@ import { t } from './strings/t'
 
 export interface Activity {
   label: string
-  itemId?: string
-  thought?: string
   startedAt?: string
   retry?: { count?: string; title: string }
 }
@@ -39,6 +39,45 @@ function retryActivity(retry: ProviderRetry, session: Session): Activity {
   }
 }
 
+interface CurrentTurn {
+  last?: Exclude<ChatItem, { kind: 'notice' }>
+  items: ChatItem[]
+  compacting: boolean
+}
+
+function currentTurn(items: readonly ChatItem[]): CurrentTurn {
+  const last = items.findLast((item) => item.kind !== 'notice')
+  const current = last ? items.filter((item) => item.turnId === last.turnId) : []
+  return {
+    last,
+    items: current,
+    compacting: current.some((item) => item.kind === 'user' && item.origin === 'compact')
+  }
+}
+
+export interface LiveWork {
+  // What the running reply did since its last text.
+  steps?: StepsArgs['steps']
+  // No message carries the agent's name right above the live line.
+  unnamed: boolean
+}
+
+// What the live line takes from the running reply. A notice or a line from outside the chat may
+// follow that reply; after a steering message its work so far stays above that message.
+export function liveWork(
+  session: Session | undefined,
+  items: readonly ChatItem[],
+  messages: readonly ThreadMessageLike[]
+): LiveWork | undefined {
+  if (messages.length === 0) return { unnamed: true }
+  const { last, compacting } = currentTurn(items)
+  if (session?.status !== 'running' || compacting) return undefined
+  const spoken = messages.findLast(({ role }) => role !== 'system')
+  const { turnId } = (spoken?.metadata?.custom ?? {}) as MessageMetadata
+  if (!spoken || !last || turnId !== last.turnId) return { unnamed: true }
+  return { unnamed: false, steps: last.kind === 'turn-end' ? undefined : trailingSteps(spoken) }
+}
+
 let previousThought = ''
 let latestLabel: string | undefined
 
@@ -62,16 +101,11 @@ export function liveActivity(
     }
   if (session.status !== 'running') return null
   if (activity.retry) return retryActivity(activity.retry, session)
-  const last = items.findLast((item) => item.kind !== 'notice')
+  const { last, items: current, compacting } = currentTurn(items)
   if (last?.kind === 'turn-end')
     return { label: t('chat.liveThinking', { agent: agentName(session.agent) }) }
-  const turn = last?.turnId
-  const current = items.filter((item) => item.turnId === turn)
-  if (current.some((item) => item.kind === 'user' && item.origin === 'compact'))
-    return { label: t('chat.liveCompacting') }
-  const tool = current.findLast(
-    (item) => item.kind === 'tool' && (item.status === 'in_progress' || item.status === 'pending')
-  )
+  if (compacting) return { label: t('chat.liveCompacting') }
+  const tool = current.findLast((item) => item.kind === 'tool' && isRunning(item))
   if (tool?.kind === 'tool') {
     const title = toolTitle(
       { ...tool, result: toolResult(tool.content, tool.output, tool.media).text },
@@ -81,7 +115,6 @@ export function liveActivity(
     const label = [title.lead, title.detail].filter(Boolean).join(title.separator)
     return {
       label: named ? label : t('chat.liveTool', { title: tool.title }),
-      itemId: tool.id,
       startedAt: tool.startedAt
     }
   }
@@ -91,8 +124,7 @@ export function liveActivity(
       previousThought = thought
       latestLabel = thoughtHeadline(thought)
     }
-    const label = latestLabel
-    if (label) return { label, thought, itemId: last.id }
+    if (latestLabel) return { label: latestLabel }
   }
   return {
     label:

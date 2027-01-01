@@ -451,6 +451,7 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     toolInterrupted: 'Прервано',
     steps: { one: '{count} шаг', few: '{count} шага', many: '{count} шагов' },
     stepsSummary: '{steps} · {duration}',
+    stepNow: 'сейчас',
     composerLabel: 'Сообщение',
     hiddenRemoved: {
       one: 'Удалён {count} скрытый символ',

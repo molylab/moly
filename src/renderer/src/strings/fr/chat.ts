@@ -415,6 +415,7 @@ export const chat: Pick<Translation<'fr'>, KeysOf<'chat'>> = {
     toolInterrupted: 'Interrompu',
     steps: { one: '{count} étape', many: '{count} étapes' },
     stepsSummary: '{steps} · {duration}',
+    stepNow: 'en cours',
     composerLabel: 'Message',
     hiddenRemoved: {
       one: '{count} caractère caché supprimé',

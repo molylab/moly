@@ -25,7 +25,6 @@ import { FolderAccessActions } from '../FolderAccessActions'
 import { openableSession } from '../../../../shared/sessions'
 import { messagePreview, type SessionMessage } from '../../session-message'
 import { HandoverDialog } from '../HandoverCard'
-import { AgentLogo } from '../AgentLogo'
 import { LinkedText } from '../TaskLinks'
 import { UndoMerge } from '../UndoMerge'
 import {
@@ -43,6 +42,7 @@ import type { UndoMergeRef } from '../../chat-lines'
 import { MediaPart } from './MediaPart'
 import { MarkdownTextPart } from './markdown'
 import { CopyText } from './CopyText'
+import { ReplyName } from './ReplyName'
 import { GiveToOrchestrator } from './GiveToOrchestrator'
 import { TurnRail } from './TurnRail'
 import { copyRevealClasses } from './copy-reveal'
@@ -323,10 +323,7 @@ function AssistantMessage(): React.JSX.Element {
     )
   const body = (
     <>
-      <div className="who -mb-1">
-        <AgentLogo agent={agent} title={null} decorative />
-        <b>{agentName(agent)}</b>
-      </div>
+      <ReplyName agent={agent} />
       {process === 'handover' ? (
         content.map((_, index) =>
           failed.includes(index) ? null : (

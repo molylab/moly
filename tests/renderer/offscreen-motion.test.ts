@@ -78,7 +78,12 @@ it('observes activity roots and only running skill pips', () => {
   const pips = render(createElement(SkillFlowPips, { pips: ['passed', 'running', 'waiting'] }))
   expect(observe).toHaveBeenCalledTimes(1)
   expect(observe).toHaveBeenCalledWith(pips.container.querySelectorAll('i')[1])
-  const activity = render(createElement(LiveActivity, { activity: { label: 'Working' } }))
+  const activity = render(
+    createElement(LiveActivity, {
+      activity: { label: 'Working' },
+      startedAt: '2026-11-14T12:00:00.000Z'
+    })
+  )
   expect(observe).toHaveBeenCalledWith(activity.container.querySelector('[data-live-activity]'))
 })
 

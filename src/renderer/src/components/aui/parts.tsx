@@ -12,8 +12,7 @@ import { useMoly } from '../../store'
 import { toolTitle } from '../../tool-title'
 import { currentLanguage } from '../../strings/t'
 import { durationLabel } from '../../format'
-import { STEPS_TOOL_NAME, type StepsArgs, type ToolArgs } from '../../chat-thread'
-import { toolGlyph } from '../../glyphs'
+import { isRunning, STEPS_TOOL_NAME, type StepsArgs, type ToolArgs } from '../../chat-thread'
 import { ZoomableImage } from './ZoomableImage'
 import { ImageChip } from './ImageChip'
 import { placingChips } from '../../../../shared/image-chips'
@@ -103,10 +102,14 @@ export function ToolPart({
 
 export function ToolRow({
   details,
-  result
+  result,
+  expanded,
+  onExpandedChange
 }: {
   details: ToolArgs
   result?: unknown
+  expanded?: boolean
+  onExpandedChange?: (open: boolean) => void
 }): React.JSX.Element {
   const names = useMoly(
     useShallow((store) =>
@@ -132,16 +135,21 @@ export function ToolRow({
     (details.durationMs ??
       Date.parse(details.completedAt ?? '') - Date.parse(details.startedAt ?? '')) / 1000
   const duration = Number.isFinite(seconds) ? durationLabel(Math.max(0, seconds)) : ''
+  const running = isRunning(details)
   const mcp = /^(?:mcp__|mcp\.)/.test(title.rawName)
   return (
     <Disclosure
+      expanded={expanded}
+      onExpandedChange={onExpandedChange}
       buttonClassName="flex min-w-0 w-full items-center gap-2 text-left"
       label={
         <span title={title.rawName} className="flex min-w-0 flex-1 items-center gap-2">
           {details.status === 'completed' ? (
             <Check className="lucide size-3.5 shrink-0" />
+          ) : running ? (
+            <span className="size-3.5 shrink-0" />
           ) : (
-            <StatusGlyph state={toolGlyph(details.status)} />
+            <StatusGlyph state={details.status === 'failed' ? 'error' : 'idle'} />
           )}
           <span className="min-w-0 truncate">
             <b className="font-medium text-fg-2">{title.lead}</b>
@@ -165,7 +173,9 @@ export function ToolRow({
               typeof result === 'string' && <span className="ml-2">{result.split('\n')[0]}</span>}
           </span>
           <span className="num ml-auto shrink-0">
-            {[details.count ? `×${details.count}` : '', duration].filter(Boolean).join(' · ')}
+            {running
+              ? t('chat.stepNow')
+              : [details.count ? `×${details.count}` : '', duration].filter(Boolean).join(' · ')}
           </span>
         </span>
       }

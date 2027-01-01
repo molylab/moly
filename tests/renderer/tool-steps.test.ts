@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
+import { createElement, type JSX } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ToolRow } from '../../src/renderer/src/components/aui/parts'
 import { ToolSteps } from '../../src/renderer/src/components/aui/ToolSteps'
+import { StepFoldsContext, useStepFolds } from '../../src/renderer/src/components/aui/step-folds'
 import { Transcript } from '../../src/main/agents/transcript'
 import { AcpToolCallRenderer } from '@agentclientprotocol/claude-agent-acp/dist/tool-calls/renderer.js'
-import { MISSING_TOOL_RESULT, threadConverter } from '../../src/renderer/src/chat-thread'
+import {
+  MISSING_TOOL_RESULT,
+  threadConverter,
+  type StepsArgs
+} from '../../src/renderer/src/chat-thread'
 import type { ChatItem } from '../../src/shared/types'
 import { ChatView } from '../../src/renderer/src/components/ChatView'
 import { useMoly } from '../../src/renderer/src/store'
@@ -28,6 +33,11 @@ const step = (
   content: [],
   output: `${id} output`
 })
+
+function Folds(props: StepsArgs): JSX.Element {
+  return createElement(StepFoldsContext, { value: useStepFolds() }, createElement(ToolSteps, props))
+}
+
 beforeEach(() => {
   mockMoly({})
   vi.stubGlobal(
@@ -70,7 +80,7 @@ it('folds consecutive tools between intact agent messages and leaves failures ou
 })
 
 it('collapses completed steps with elapsed time and toggles their original rows', async () => {
-  const view = render(createElement(ToolSteps, { steps: [step('read'), step('search')] }))
+  const view = render(createElement(Folds, { steps: [step('read'), step('search')] }))
   const toggle = button(view.container, '2 steps · 1m 20s')
   expect(view.container.textContent).not.toContain('read output')
   await click(toggle)
@@ -84,9 +94,9 @@ it('collapses completed steps with elapsed time and toggles their original rows'
 it('uses singular for one step and omits duration for history missing completion times', () => {
   const old = step('read')
   delete old.completedAt
-  const view = render(createElement(ToolSteps, { steps: [old] }))
+  const view = render(createElement(Folds, { steps: [old] }))
   expect(button(view.container, '1 step')).toBeDefined()
-  view.rerender(createElement(ToolSteps, { steps: [old, step('search')] }))
+  view.rerender(createElement(Folds, { steps: [old, step('search')] }))
   expect(button(view.container, '2 steps')).toBeDefined()
 })
 
@@ -165,11 +175,30 @@ it('puts leading and later thoughts in one fold and shows them in order on expan
 })
 
 it('gives a thought with no steps its own row and a blank one none', async () => {
-  const view = render(createElement(ToolSteps, { steps: [{ id: 'thought', text: 'Just this' }] }))
+  const view = render(createElement(Folds, { steps: [{ id: 'thought', text: 'Just this' }] }))
   await click(button(view.container, 'Thinking'))
   expect(view.container.textContent).toContain('Just this')
-  view.rerender(createElement(ToolSteps, { steps: [{ id: 'thought', text: ' \n' }] }))
+  view.rerender(createElement(Folds, { steps: [{ id: 'thought', text: ' \n' }] }))
   expect(view.container.textContent).toBe('')
+})
+
+it('stays open when its first step leaves the fold, after another joined it', async () => {
+  const view = render(createElement(Folds, { steps: [step('first')] }))
+  await click(button(view.container, '1 step · 1m 20s'))
+  view.rerender(createElement(Folds, { steps: [step('first'), step('second')] }))
+  view.rerender(createElement(Folds, { steps: [step('second')] }))
+  expect(view.container.textContent).toContain('second output')
+  await click(button(view.container, '1 step · 1m 20s'))
+  expect(view.container.textContent).not.toContain('second output')
+})
+
+it('marks a step that still runs with "now" and no second spinner', async () => {
+  const running = step('build', 'in_progress')
+  delete running.completedAt
+  const view = render(createElement(Folds, { steps: [running] }))
+  await click(button(view.container, '1 step'))
+  expect(view.container.textContent).toContain('now')
+  expect(view.container.querySelector('.glyph-spin')).toBeNull()
 })
 
 it('shows only the count after replaying a session from the agent', () => {
@@ -200,7 +229,7 @@ it.each([
   ['2026-11-13T12:01:20Z', '2 steps · 1m 20s']
 ])('uses wall time through the last completion %s', (completedAt, label) => {
   const view = render(
-    createElement(ToolSteps, {
+    createElement(Folds, {
       steps: [
         { ...step('read'), completedAt: '2026-11-13T12:00:01Z' },
         { ...step('search'), startedAt: '2026-11-13T12:00:00.500Z', completedAt }
@@ -375,7 +404,7 @@ it('shows encoded tool arguments as labelled fields and preserves structured res
 
 it('opens image thumbnails without toggling the tool details', async () => {
   const view = render(
-    createElement(ToolSteps, {
+    createElement(Folds, {
       steps: [{ ...step('screenshot'), images: ['data:image/png;base64,aA=='] }]
     })
   )

@@ -1,8 +1,5 @@
 import type { SessionStatus } from '../../shared/types'
-import type { ToolArgs } from './chat-thread'
 import { plural, t } from './strings/t'
-
-type ToolStatus = ToolArgs['status']
 
 export type GlyphState =
   | 'waiting'
@@ -31,17 +28,6 @@ export function sessionGlyph(session: {
   if (session.status === 'queued') return 'queued'
   if (session.done) return 'done'
   return 'idle'
-}
-
-export function toolGlyph(status: ToolStatus): GlyphState {
-  const glyphs: Record<ToolStatus, GlyphState> = {
-    pending: 'queued',
-    in_progress: 'running',
-    completed: 'done',
-    failed: 'error',
-    interrupted: 'idle'
-  }
-  return glyphs[status]
 }
 
 export function sessionGlyphLabel(session: Parameters<typeof sessionGlyph>[0]): string {

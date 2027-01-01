@@ -3344,6 +3344,7 @@ export const en = {
     toolInterrupted: 'Interrupted',
     steps: { one: '{count} step', many: '{count} steps' },
     stepsSummary: '{steps} · {duration}',
+    stepNow: 'now',
     composerLabel: 'Message',
     hiddenRemoved: {
       one: '{count} hidden character removed',

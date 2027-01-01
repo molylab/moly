@@ -113,10 +113,7 @@ interface Group {
 
 // Item positions keep their groups across content updates. A structural replacement rebuilds
 // the index; appends advance it without revisiting completed messages.
-export function threadConverter(): (
-  items: ChatItem[],
-  hiddenItemId?: string
-) => ThreadMessageLike[] {
+export function threadConverter(): (items: ChatItem[]) => ThreadMessageLike[] {
   const parts = new WeakMap<ChatItem, Part[]>()
   const cachedParts = (item: ChatItem): Part[] => {
     let cached = parts.get(item)
@@ -218,20 +215,13 @@ export function threadConverter(): (
     flush()
     return result
   }
-  let previouslyHidden: string | undefined
   let previous: ChatItem[] = []
   const groups = new Map<string, Group>()
   const positions: ({ group: Group; index: number } | undefined)[] = []
   const seenTurns = new Set<string>()
   const segments = new Map<string, string>()
   const compactTurns = new Set<string>()
-  return (items, hiddenItemId) => {
-    if (hiddenItemId !== previouslyHidden) {
-      for (const group of groups.values())
-        if (group.items.some((item) => item.id === hiddenItemId || item.id === previouslyHidden))
-          group.message = undefined
-      previouslyHidden = hiddenItemId
-    }
+  return (items) => {
     for (let i = 0; i < previous.length; i++) {
       const item: ChatItem | undefined = items[i]
       const old = previous[i]
@@ -352,11 +342,7 @@ export function threadConverter(): (
             ? messages.map(({ text }) => ({ type: 'text', text }))
             : group.role === 'system'
               ? [{ type: 'text', text: parts.join('\n\n') }]
-              : groupedParts(
-                  group.items.filter(
-                    (item) => item.id !== hiddenItemId && (!group.compact || item.kind !== 'user')
-                  )
-                ),
+              : groupedParts(group.items.filter((item) => !group.compact || item.kind !== 'user')),
         ...(custom.context ||
         custom.origin ||
         custom.process ||
@@ -493,6 +479,31 @@ function toolParts(item: ToolItem, failures?: ToolItem[]): Part[] {
 }
 
 export const MEDIA_PART = 'media'
+
+export const isRunning = ({ status }: Pick<ToolArgs, 'status'>): boolean =>
+  status === 'in_progress' || status === 'pending'
+
+// The steps a reply ends with; the media they produced may follow them. A call that fails beside
+// running ones splits their steps into several parts: all of them count from the first that still
+// has a running call.
+export function trailingSteps({ content }: ThreadMessageLike): StepsArgs['steps'] | undefined {
+  if (typeof content === 'string') return undefined
+  const parts = content.filter(({ type }) => type !== `data-${MEDIA_PART}`)
+  const sinceText = parts.slice(
+    parts.findLastIndex(({ type }) => type !== 'tool-call' && type !== 'image') + 1
+  )
+  const folds = sinceText.map((part) => {
+    if (part.type !== 'tool-call' || part.toolName !== STEPS_TOOL_NAME) return []
+    const args: unknown = part.args
+    return (args as StepsArgs).steps
+  })
+  const running = folds.findIndex((steps) =>
+    steps.some((step) => 'status' in step && isRunning(step))
+  )
+  // With nothing running, -1 leaves the last part alone.
+  const steps = folds.slice(running).flat()
+  return steps.length > 0 ? steps : undefined
+}
 
 function mediaPart(media: HiggsfieldMedia): Part {
   return { type: `data-${MEDIA_PART}`, data: media }
