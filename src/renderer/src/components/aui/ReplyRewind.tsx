@@ -85,7 +85,8 @@ export function RewindButtons({
 }): React.JSX.Element | null {
   const { restore, fork, files } = target.rewind
   const [open, setOpen] = useState<'restore' | 'fork' | null>(null)
-  if (!restore && !fork) return null
+  // A dialog already open outlives its button.
+  if (!restore && !fork && !open) return null
   const button = (
     kind: 'restore' | 'fork',
     state: 'ready' | 'off',
@@ -112,14 +113,7 @@ export function RewindButtons({
         <span className="num">{plural('rewind.files', files)}</span>
       )}
       {fork &&
-        button(
-          'fork',
-          fork,
-          GitFork,
-          fork === 'off' && target.rewind.note?.kind !== 'running'
-            ? t('errors.fork.noMessageId')
-            : undefined
-        )}
+        button('fork', fork, GitFork, fork === 'off' ? t('errors.fork.noMessageId') : undefined)}
       {/* The hover row it sits in turns pointer events off whenever the pointer leaves the reply. */}
       {open &&
         createPortal(

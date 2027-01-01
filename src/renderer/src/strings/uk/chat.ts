@@ -694,7 +694,6 @@ export const chat: Pick<Translation<'uk'>, KeysOf<'chat'>> = {
     restore: 'Повернути файли',
     fork: 'Відгалузити звідси',
     files: { one: '{count} файл', few: '{count} файли', many: '{count} файлів' },
-    running: 'Відповідь триває. Стане доступно, коли вона завершиться',
     busy: 'Повернення чекає, доки завершить {chats}',
     noPointFailed: 'Немає контрольної точки: {reason}',
     noPointDropped: 'Контрольні точки зберігаються лише для останніх відповідей (до {count})',

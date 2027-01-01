@@ -4,13 +4,14 @@ import { replyRewind, type ReplyRef, type RewindChat } from '../../src/renderer/
 
 const chat: RewindChat = {
   id: 's1',
+  taskId: 't1',
   agent: 'claude',
   status: 'idle',
   recorded: true
 }
 const chats = [
-  { name: 'Coder', status: 'idle' as const },
-  { name: 'Reviewer', status: 'idle' as const }
+  { id: 's1', taskId: 't1', name: 'Coder', status: 'idle' as const },
+  { id: 's2', taskId: 't1', name: 'Reviewer', status: 'idle' as const }
 ]
 
 function record(id: string, fields: Partial<AgentTurn> = {}): AgentTurn {
@@ -58,7 +59,7 @@ describe('replyRewind', () => {
 
   it('hides Fork in a Grok chat and everything in a chat that saves no restore points', () => {
     const turns = [record('r1')]
-    expect(replyRewind(reply('r1'), { ...chat, agent: 'grok' }, chats, turns).fork).toBeNull()
+    expect(replyRewind(reply('r1'), { ...chat, agent: 'grok' }, chats, turns)?.fork).toBeNull()
     expect(replyRewind(reply('r1'), { ...chat, recorded: false }, chats, turns)).toMatchObject({
       restore: null,
       fork: null,
@@ -66,28 +67,38 @@ describe('replyRewind', () => {
     })
   })
 
-  it('turns both actions off on a reply still running, by its open record or as the running last reply', () => {
-    const running = { restore: 'off', fork: 'off', note: { kind: 'running' } }
-    expect(replyRewind(reply('r1'), chat, chats, [record('r1', { endedAt: null })])).toMatchObject(
-      running
-    )
+  it('offers nothing on a reply still running, by its open record or as the running last reply', () => {
+    expect(replyRewind(reply('r1'), chat, chats, [record('r1', { endedAt: null })])).toBeNull()
     expect(
       replyRewind(reply('r2', { last: true }), { ...chat, status: 'running' }, chats, [])
-    ).toMatchObject(running)
+    ).toBeNull()
   })
 
   it('turns Fork off for a reply without the id a fork names', () => {
-    expect(replyRewind(reply('r1', { forkable: false }), chat, chats, [record('r1')]).fork).toBe(
+    expect(replyRewind(reply('r1', { forkable: false }), chat, chats, [record('r1')])?.fork).toBe(
       'off'
     )
   })
 
-  it('turns Restore off while any chat of the task works, naming them', () => {
-    const working = [chats[0], { ...chats[1], status: 'running' as const }]
-    expect(replyRewind(reply('r1'), chat, working, [record('r1')])).toMatchObject({
+  it('turns Restore off while another chat of the task works, naming only the others', () => {
+    const working = chats.map((other) => ({ ...other, status: 'running' as const }))
+    expect(
+      replyRewind(reply('r1'), { ...chat, status: 'running' }, working, [record('r1')])
+    ).toMatchObject({
       restore: 'off',
       fork: 'ready',
       note: { kind: 'busy', chats: ['Reviewer'] }
+    })
+  })
+
+  it('hides Restore without a note while only this chat works', () => {
+    const working = [{ ...chats[0], status: 'running' as const }, chats[1]]
+    expect(
+      replyRewind(reply('r1'), { ...chat, status: 'running' }, working, [record('r1')])
+    ).toMatchObject({
+      restore: null,
+      fork: 'ready',
+      note: null
     })
   })
 
@@ -102,13 +113,15 @@ describe('replyRewind', () => {
       }
     })
     for (const turns of [[record('r1')], [record('r1', { before: null })]])
-      expect(replyRewind(reply(turns[0].before ? 'gone' : 'r1'), chat, chats, turns).note).toEqual({
-        kind: 'noPoint',
-        reason: { why: 'none' }
-      })
+      expect(replyRewind(reply(turns[0].before ? 'gone' : 'r1'), chat, chats, turns)?.note).toEqual(
+        {
+          kind: 'noPoint',
+          reason: { why: 'none' }
+        }
+      )
     const kept = Array.from({ length: MAX_RECORDS_PER_SESSION }, (_, index) => record(`k${index}`))
     expect(
-      replyRewind(reply('old', { createdAt: '2026-12-19T09:00:00Z' }), chat, chats, kept).note
+      replyRewind(reply('old', { createdAt: '2026-12-19T09:00:00Z' }), chat, chats, kept)?.note
     ).toEqual({ kind: 'noPoint', reason: { why: 'dropped', kept: MAX_RECORDS_PER_SESSION } })
   })
 
@@ -133,10 +146,10 @@ describe('replyRewind', () => {
       note: { kind: 'undone' },
       restored: { restoreId: 'x9', files: 2, at, later: 1 }
     })
-    expect(replyRewind(reply('r3'), chat, chats, turns).restored).toBeNull()
+    expect(replyRewind(reply('r3'), chat, chats, turns)?.restored).toBeNull()
     const undoneRestore = turns.map((turn) =>
       turn.id === 'x9' ? { ...turn, revertedAt: '2026-12-19T12:00:00Z' } : turn
     )
-    expect(replyRewind(reply('r2'), chat, chats, undoneRestore).restored).toBeNull()
+    expect(replyRewind(reply('r2'), chat, chats, undoneRestore)?.restored).toBeNull()
   })
 })

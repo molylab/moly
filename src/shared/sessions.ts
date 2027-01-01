@@ -13,7 +13,7 @@ export const canFork = (agent: AgentKind): boolean => agent !== 'grok'
 // The task-wide "another session is working here" rule: main raises the warning with it and the
 // renderer lists and clears it with it.
 export function otherRunningSessions<T extends Pick<Session, 'id' | 'taskId' | 'status'>>(
-  sessions: T[],
+  sessions: readonly T[],
   taskId: string,
   exceptId: string
 ): T[] {

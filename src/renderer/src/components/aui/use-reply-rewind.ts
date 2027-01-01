@@ -29,9 +29,10 @@ export function useReplyRewind(reply: ReplyRef | null): RewindTarget | null {
   const rewind = replyRewind(
     reply,
     { ...session, recorded: recordsTurns(task, session) },
-    sessions.filter((chat) => chat.taskId === task.id),
+    sessions,
     turns.filter((turn) => turn.taskId === task.id)
   )
+  if (!rewind) return null
   return {
     rewind,
     taskId: task.id,

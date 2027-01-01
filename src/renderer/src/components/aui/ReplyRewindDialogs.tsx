@@ -201,6 +201,10 @@ export function ForkDialog({
   const count = restorable(preview)
   const conflicts = conflictCount(preview)
   const restoreOff = target.rewind.restore !== 'ready'
+  // Without a note, Restore is off only because this chat itself is replying.
+  const offReason = target.rewind.note
+    ? noteView(target.rewind.note).text
+    : t('rewind.busy', { chats: target.chatName })
   const line = text?.trim().split('\n')[0] ?? ''
   const quote = line.length > QUOTE_CHARS ? `${line.slice(0, QUOTE_CHARS)}…` : line
   const fork = async (): Promise<void> => {
@@ -251,9 +255,7 @@ export function ForkDialog({
           <span className="grid flex-1">
             <b className="font-medium">{t('rewind.withFiles')}</b>
             <span className="text-xs text-muted">
-              {restoreOff && target.rewind.note
-                ? noteView(target.rewind.note).text
-                : t(withFiles ? 'rewind.withFilesOn' : 'rewind.withFilesOff')}
+              {restoreOff ? offReason : t(withFiles ? 'rewind.withFilesOn' : 'rewind.withFilesOff')}
             </span>
           </span>
           <button

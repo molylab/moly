@@ -696,7 +696,6 @@ export const chat: Pick<Translation<'ru'>, KeysOf<'chat'>> = {
     restore: 'Вернуть файлы',
     fork: 'Ответвить отсюда',
     files: { one: '{count} файл', few: '{count} файла', many: '{count} файлов' },
-    running: 'Идёт ответ. Станет доступно, когда он закончится',
     busy: 'Возврат ждёт, пока закончит {chats}',
     noPointFailed: 'Нет точки возврата: {reason}',
     noPointDropped: 'Нет точки возврата: хранятся только последние {count} ответов',

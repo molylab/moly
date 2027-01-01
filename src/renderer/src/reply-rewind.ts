@@ -1,5 +1,5 @@
 import { MAX_RECORDS_PER_SESSION, type AgentTurn } from '../../shared/checkpoint'
-import { canFork } from '../../shared/sessions'
+import { canFork, otherRunningSessions } from '../../shared/sessions'
 import type { AgentKind, Session } from '../../shared/types'
 
 export interface ReplyRef {
@@ -13,6 +13,7 @@ export interface ReplyRef {
 
 export interface RewindChat {
   id: string
+  taskId: string
   agent: AgentKind
   status: Session['status']
   // The chat saves restore points: a chat in a task's worktree, not a planner or the orchestrator's home.
@@ -23,7 +24,6 @@ export type NoPointReason =
   { why: 'failed'; message: string } | { why: 'dropped'; kept: number } | { why: 'none' }
 
 export type RewindNote =
-  | { kind: 'running' }
   | { kind: 'busy'; chats: string[] }
   | { kind: 'noPoint'; reason: NoPointReason }
   | { kind: 'undone' }
@@ -49,23 +49,19 @@ export interface ReplyRewind {
 
 const HIDDEN: ReplyRewind = { restore: null, fork: null, files: null, note: null, restored: null }
 
-// What the actions under one agent reply offer, and why one is off. A restore puts the files back to
-// before the reply; a fork keeps the conversation up to and including it.
+// What the actions under one agent reply offer, and why one is off; null while the reply runs. A restore
+// puts the files back to before the reply; a fork keeps the conversation up to and including it.
 export function replyRewind(
   reply: ReplyRef,
   chat: RewindChat,
-  taskChats: readonly Pick<Session, 'name' | 'status'>[],
+  sessions: readonly Pick<Session, 'id' | 'taskId' | 'name' | 'status'>[],
   taskTurns: readonly AgentTurn[]
-): ReplyRewind {
+): ReplyRewind | null {
   if (!chat.recorded) return HIDDEN
   const record = taskTurns.find((turn) => turn.id === reply.turnId && !turn.restore)
   const running = record ? record.endedAt === null : reply.last && chat.status === 'running'
-  const fork: Action | null = !canFork(chat.agent)
-    ? null
-    : running || !reply.forkable
-      ? 'off'
-      : 'ready'
-  if (running) return { ...HIDDEN, restore: 'off', fork, note: { kind: 'running' } }
+  if (running) return null
+  const fork: Action | null = !canFork(chat.agent) ? null : reply.forkable ? 'ready' : 'off'
   if (record?.revertedAt) {
     return {
       ...HIDDEN,
@@ -82,9 +78,10 @@ export function replyRewind(
       note: { kind: 'noPoint', reason: noPointReason(reply, chat.id, record, taskTurns) }
     }
   const files = record.tooMany ?? record.files.length
-  const working = taskChats.filter(({ status }) => status === 'running').map(({ name }) => name)
-  if (working.length)
-    return { ...HIDDEN, restore: 'off', fork, note: { kind: 'busy', chats: working } }
+  const others = otherRunningSessions(sessions, chat.taskId, chat.id).map(({ name }) => name)
+  if (others.length)
+    return { ...HIDDEN, restore: 'off', fork, note: { kind: 'busy', chats: others } }
+  if (chat.status === 'running') return { ...HIDDEN, fork }
   return { ...HIDDEN, restore: 'ready', fork, files }
 }
 

@@ -6888,7 +6888,6 @@ export const en = {
     restore: 'Restore files',
     fork: 'Fork from here',
     files: { one: '1 file', many: '{count} files' },
-    running: 'Running. Available when this reply finishes',
     busy: 'Restore waits for {chats} to finish',
     noPointFailed: 'No checkpoint: {reason}',
     noPointDropped: 'Checkpoints are kept only for the last {count} replies',

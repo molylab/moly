@@ -666,7 +666,6 @@ export const chat: Pick<Translation<'es'>, KeysOf<'chat'>> = {
     restore: 'Restaurar archivos',
     fork: 'Bifurcar desde aquí',
     files: { one: '{count} archivo', many: '{count} archivos' },
-    running: 'En curso. Disponible cuando termine esta respuesta',
     busy: 'La restauración espera a que termine {chats}',
     noPointFailed: 'Sin punto de restauración: {reason}',
     noPointDropped: 'Sin punto de restauración: solo se guardan las últimas {count} respuestas',

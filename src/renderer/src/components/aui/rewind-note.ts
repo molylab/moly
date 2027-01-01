@@ -10,8 +10,6 @@ export interface NoteView {
 
 export function noteView(note: RewindNote): NoteView {
   switch (note.kind) {
-    case 'running':
-      return { Icon: LoaderCircle, spin: true, text: t('rewind.running') }
     case 'busy':
       return {
         Icon: LoaderCircle,
