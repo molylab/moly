@@ -7,7 +7,7 @@ export function Disclosure({
   children,
   expanded,
   onExpandedChange,
-  buttonClassName = 'flex items-center gap-1 text-left'
+  buttonClassName = 'flex items-center gap-1 text-left hover:text-fg-2'
 }: {
   label: ReactNode
   action?: ReactNode

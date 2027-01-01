@@ -58,7 +58,7 @@ export function LiveActivity({
           {shown.length > 0 ? (
             <button
               type="button"
-              className="flex min-h-[26px] w-full min-w-0 items-center gap-2 text-left"
+              className="flex min-h-[26px] w-full min-w-0 items-center gap-2 text-left hover:text-fg-2"
               aria-expanded={open}
               aria-controls={listId}
               onClick={() => setOpen(!open)}

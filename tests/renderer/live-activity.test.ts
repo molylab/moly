@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { AgentTurn } from '../../src/shared/checkpoint'
 import type { ChatItem } from '../../src/shared/types'
 import { threadConverter } from '../../src/renderer/src/chat-thread'
 import { liveActivity, liveWork, type LiveWork } from '../../src/renderer/src/live-activity'
@@ -10,6 +11,7 @@ import { ChatView } from '../../src/renderer/src/components/ChatView'
 import { apply, useMoly } from '../../src/renderer/src/store'
 import { defaultState } from '../../src/main/store'
 import { sessionOf, taskOf } from '../fixtures/session'
+import { t } from '../../src/renderer/src/strings/t'
 import {
   button,
   click,
@@ -227,7 +229,10 @@ const done: ChatItem = {
 }
 const failed: ChatItem = { ...done, id: 'failed', title: 'npm test', status: 'failed' }
 
-function openChat(items: ChatItem[]): {
+function openChat(
+  items: ChatItem[],
+  turns: AgentTurn[] = []
+): {
   container: HTMLElement
   line: () => Element | null
   show: (items: ChatItem[]) => Promise<void>
@@ -236,19 +241,18 @@ function openChat(items: ChatItem[]): {
   const state = defaultState()
   state.tasks = [taskOf('task')]
   state.sessions = [session]
-  useMoly.setState({ chats: { s: items }, liveActivities: { s: { turnStartedAt: start } } })
+  state.agentTurns = turns
+  useMoly.setState({ state, chats: { s: items }, liveActivities: { s: { turnStartedAt: start } } })
   const view = render(createElement(ChatView, { state, sessionId: 's' }))
   return {
     container: view.container,
     line: () => view.container.querySelector('[data-live-activity]'),
     show: (next) => act(async () => useMoly.setState({ chats: { s: next } })),
-    finish: () =>
-      view.rerender(
-        createElement(ChatView, {
-          state: { ...state, sessions: [{ ...session, status: 'idle' }] },
-          sessionId: 's'
-        })
-      )
+    finish: () => {
+      const idle = { ...state, sessions: [{ ...session, status: 'idle' as const }] }
+      act(() => useMoly.setState({ state: idle }))
+      view.rerender(createElement(ChatView, { state: idle, sessionId: 's' }))
+    }
   }
 }
 
@@ -669,4 +673,64 @@ it('names a long wait using current session names without a Running prefix', () 
 it('falls back to the thinking label while a thought has no headline yet', () => {
   const item: ChatItem = { ...thought, content: [{ type: 'text', text: '**Reading the uplo' }] }
   expect(liveActivity(session, [item], false)?.label).toBe('Claude is thinking…')
+})
+
+it('shows two status lines and one spinner under a running reply with three background tasks', () => {
+  const earlier: AgentTurn = {
+    id: 'one',
+    taskId: 'task',
+    sessionId: 's',
+    frontend: false,
+    startedAt: start,
+    endedAt: start,
+    before: 'before',
+    after: 'after',
+    files: [],
+    tooMany: null,
+    notCovered: [],
+    overlap: [],
+    alongside: [],
+    reply: 'Earlier reply',
+    stopReason: 'end_turn',
+    error: null,
+    revertedAt: null,
+    revertedTo: null,
+    restore: null
+  }
+  useMoly.setState({
+    background: {
+      s: ['build', 'dev', 'second'].map((id) => ({
+        id,
+        kind: 'task' as const,
+        name: id,
+        taskType: 'shell',
+        state: 'running',
+        canStop: true,
+        startedAt: start,
+        usage: null,
+        context: null
+      }))
+    }
+  })
+  const { container } = openChat(
+    [
+      { ...user, id: 'u1', turnId: 'one' },
+      { ...reply('a1', 'Earlier reply'), turnId: 'one' },
+      { kind: 'turn-end', id: 'end', turnId: 'one', stopReason: 'end_turn' },
+      user,
+      thought,
+      ...['read', 'search', 'run'].map((id) => ({ ...done, id }))
+    ],
+    [earlier]
+  )
+
+  const transcript = container.querySelector(`[aria-label="${t('chat.transcript')}"]`)
+  expect(transcript?.textContent).toBe(
+    'YouClaudeEarlier replyCopyFork from hereYouClaudeClaude is thinking…· 3 steps0s'
+  )
+  const [strip, field, ...rest] = container.querySelector('.chat-foot')?.children ?? []
+  expect(strip?.textContent).toBe('3 tasks running')
+  expect(field?.querySelector('textarea, [role="textbox"]')).not.toBeNull()
+  expect(rest).toEqual([])
+  expect(container.querySelectorAll('.glyph-spin, .animate-spin')).toHaveLength(1)
 })
