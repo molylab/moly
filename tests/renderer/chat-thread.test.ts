@@ -8,7 +8,11 @@ import { defaultState } from '../../src/main/store'
 import { sessionOf, taskOf } from '../fixtures/session'
 import { expect, it } from 'vitest'
 import type { ChatItem } from '../../src/shared/types'
-import { MISSING_TOOL_RESULT, threadConverter } from '../../src/renderer/src/chat-thread'
+import {
+  MISSING_TOOL_RESULT,
+  STEPS_TOOL_NAME,
+  threadConverter
+} from '../../src/renderer/src/chat-thread'
 import { en } from '../../src/renderer/src/strings/en'
 import { t } from '../../src/renderer/src/strings/t'
 import { MAX_IMAGE_BYTES } from '../../src/shared/prompt-images'
@@ -60,7 +64,12 @@ it('gives each turn user and assistant messages whose parts follow item order', 
       id: 't1:agent',
       role: 'assistant',
       content: [
-        { type: 'reasoning', text: 'Thinking it over' },
+        {
+          type: 'tool-call',
+          toolCallId: 'th',
+          toolName: STEPS_TOOL_NAME,
+          args: { steps: [{ id: 'th', text: 'Thinking it over' }] }
+        },
         text('Reading'),
         { type: 'image', image: 'data:image/png;base64,AAAA' },
         {

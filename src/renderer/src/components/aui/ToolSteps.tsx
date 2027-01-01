@@ -2,7 +2,7 @@ import { Disclosure } from '../Disclosure'
 import type { StepsArgs, ToolStep } from '../../chat-thread'
 import { durationLabel } from '../../format'
 import { plural, t } from '../../strings/t'
-import { ReasoningPart, ThumbnailPart, ToolRow } from './parts'
+import { ThumbnailPart, ToolRow } from './parts'
 
 function summary(steps: ToolStep[]): string {
   const count = plural('chat.steps', steps.length)
@@ -16,23 +16,31 @@ function summary(steps: ToolStep[]): string {
 
 export function ToolSteps({ steps }: StepsArgs): React.JSX.Element | null {
   const tools = steps.filter((step): step is ToolStep => 'title' in step)
-  if (!tools.length) return null
+  const shown = steps.filter((step) => 'title' in step || step.text.trim())
+  if (!shown.length) return null
   return (
-    <Disclosure label={summary(tools)}>
-      {steps.map((step) =>
-        'text' in step ? (
-          <ReasoningPart key={step.id} text={step.text} />
-        ) : (
-          <div key={step.id}>
-            <ToolRow details={{ ...step }} result={step.output} />
-            {step.images?.map((image, index) => (
-              <div key={index} className="mt-1">
-                <ThumbnailPart image={image} />
-              </div>
-            ))}
-          </div>
-        )
-      )}
+    <Disclosure label={tools.length ? summary(tools) : t('chat.thinking')}>
+      <div className="ml-1.5 flex flex-col gap-2.5 border-l border-line-strong pl-3.5">
+        {shown.map((step) =>
+          'text' in step ? (
+            <p
+              key={step.id}
+              className="text-xs whitespace-pre-wrap text-muted italic [overflow-wrap:anywhere]"
+            >
+              {step.text}
+            </p>
+          ) : (
+            <div key={step.id}>
+              <ToolRow details={{ ...step }} result={step.output} />
+              {step.images?.map((image, index) => (
+                <div key={index} className="mt-1">
+                  <ThumbnailPart image={image} />
+                </div>
+              ))}
+            </div>
+          )
+        )}
+      </div>
     </Disclosure>
   )
 }

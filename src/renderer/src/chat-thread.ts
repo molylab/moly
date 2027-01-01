@@ -209,10 +209,7 @@ export function threadConverter(): (
         }
         continue
       }
-      const foldable =
-        (item.kind === 'tool' && toolStatus(item) !== 'failed') ||
-        (item.kind === 'thought' && folded.length > 0)
-      if (foldable) folded.push(item)
+      if (item.kind === 'tool' || item.kind === 'thought') folded.push(item)
       else {
         flush()
         result.push(...cachedParts(item))
@@ -412,9 +409,8 @@ function partsOf(item: ChatItem): Part[] {
     case 'user':
       return userParts(item.content)
     case 'agent':
-      return item.content.map(partOf)
     case 'thought':
-      return [{ type: 'reasoning', text: textOf(item.content) }]
+      return item.content.map(partOf)
     case 'tool':
       return toolParts(item)
     case 'notice':

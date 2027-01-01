@@ -32,7 +32,6 @@ import {
   AssistantTextPart,
   FilePart,
   ImagePart,
-  ReasoningPart,
   TextPart,
   ThumbnailPart,
   ToolPart,
@@ -53,7 +52,6 @@ import { useReplyRewind, type RewindTarget } from './use-reply-rewind'
 
 const PARTS = {
   Text: TextPart,
-  Reasoning: ReasoningPart,
   Image: ImagePart,
   File: FilePart,
   tools: { Fallback: ToolPart },

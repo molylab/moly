@@ -2,6 +2,7 @@ import type { ThreadMessageLike } from '@assistant-ui/react'
 import { describe, expect, it } from 'vitest'
 import { blockToOpen, findInChat, locateMessage, stepMatch } from '../../src/renderer/src/chat-find'
 import type { FoldItem } from '../../src/renderer/src/chat-folds'
+import { STEPS_TOOL_NAME } from '../../src/renderer/src/chat-thread'
 
 const message = (id: string, text: string): ThreadMessageLike => ({
   id,
@@ -44,7 +45,11 @@ describe('findInChat', () => {
         id: 'd',
         role: 'assistant',
         content: [
-          { type: 'reasoning', text: 'needle' },
+          {
+            type: 'tool-call',
+            toolName: STEPS_TOOL_NAME,
+            args: { steps: [{ id: 't', text: 'needle' }] }
+          },
           { type: 'text', text: 'hay' }
         ]
       }

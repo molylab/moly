@@ -3,7 +3,6 @@ import { useAui, useAuiState } from '@assistant-ui/react'
 import type {
   FileMessagePartProps,
   ImageMessagePartProps,
-  ReasoningMessagePartProps,
   TextMessagePartProps,
   ToolCallMessagePartProps
 } from '@assistant-ui/react'
@@ -63,18 +62,6 @@ export function UserTextPart({ text }: TextMessagePartProps): React.JSX.Element 
   }
   nodes.push(<LinkedText key={`text-${at}`} text={text.slice(at)} />)
   return <p className="leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{nodes}</p>
-}
-
-export function ReasoningPart({
-  text
-}: Pick<ReasoningMessagePartProps, 'text'>): React.JSX.Element {
-  return (
-    <Disclosure label={t('chat.thinking')}>
-      <p className="mt-1.5 border-l border-line-strong pl-2.5 text-xs whitespace-pre-wrap text-muted">
-        {text}
-      </p>
-    </Disclosure>
-  )
 }
 
 export function ImagePart({ image }: ImageMessagePartProps): React.JSX.Element {

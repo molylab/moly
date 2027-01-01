@@ -126,7 +126,7 @@ it('keeps a permission request visible alongside a collapsed block in the chat',
   expect(view.container.textContent).toContain('Allow')
 })
 
-it('keeps thoughts between tools in one fold and shows them in order on expansion', async () => {
+it('puts leading and later thoughts in one fold and shows them in order on expansion', async () => {
   const thought: ChatItem = {
     kind: 'thought',
     id: 'thought',
@@ -134,11 +134,23 @@ it('keeps thoughts between tools in one fold and shows them in order on expansio
     content: [{ type: 'text', text: 'Next file' }]
   }
   const convert = threadConverter()
-  const items = [step('read'), thought, step('search')]
+  const items = [
+    { ...thought, id: 'first', content: [{ type: 'text' as const, text: 'Start here' }] },
+    step('read'),
+    thought,
+    step('search')
+  ]
   const content = convert(items)[0].content
   expect(content).toMatchObject([
     {
-      args: { steps: [{ title: 'read' }, { text: 'Next file' }, { title: 'search' }] }
+      args: {
+        steps: [
+          { text: 'Start here' },
+          { title: 'read' },
+          { text: 'Next file' },
+          { title: 'search' }
+        ]
+      }
     }
   ])
   expect(content).toHaveLength(1)
@@ -148,8 +160,16 @@ it('keeps thoughts between tools in one fold and shows them in order on expansio
   useMoly.setState({ chats: { s: items } })
   const view = render(createElement(ChatView, { state, sessionId: 's' }))
   await click(button(view.container, '2 steps · 1m 20s'))
+  expect(view.container.textContent).not.toContain('Thinking')
+  expect(view.container.textContent).toMatch(/Start here.*read output.*Next file.*search output/s)
+})
+
+it('gives a thought with no steps its own row and a blank one none', async () => {
+  const view = render(createElement(ToolSteps, { steps: [{ id: 'thought', text: 'Just this' }] }))
   await click(button(view.container, 'Thinking'))
-  expect(view.container.textContent).toMatch(/read output.*Next file.*search output/s)
+  expect(view.container.textContent).toContain('Just this')
+  view.rerender(createElement(ToolSteps, { steps: [{ id: 'thought', text: ' \n' }] }))
+  expect(view.container.textContent).toBe('')
 })
 
 it('shows only the count after replaying a session from the agent', () => {
