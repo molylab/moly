@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { fall } from './effects'
 import { useBurst, useStarGift } from './hooks'
-import { MolyArt } from './MolyArt'
+import { MolyArt } from '../moly/MolyArt'
 import type { SceneProps } from './SceneBody'
 import { SceneCard } from './SceneCard'
 import { StarShape } from './StarShape'

@@ -262,7 +262,7 @@ it('peeks out, hides from Not now, is glad about the star and keeps it once give
   await wait()
   expect(api.starShown.mock.calls).toEqual([['peek']])
   expect(dialog()?.textContent).toContain(t('star.peek.title'))
-  const mood = (): string | undefined => document.querySelector('.star-moly')?.classList[1]
+  const mood = (): string | undefined => document.querySelector('.moly-art')?.classList[1]
   const point = (type: 'pointerover' | 'pointerout', name: string): void =>
     act(() => void button(document.body, name).dispatchEvent(new Event(type, { bubbles: true })))
   expect(mood()).toBe('is-calm')

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import { useModal } from '../skills/hooks'
-import { useLeaving, usePointerLook } from './hooks'
+import { usePointerLook } from '../moly/hooks'
+import { useLeaving } from './hooks'
 import { SceneBody, type SceneContent } from './SceneBody'
 
 export function SceneDialog({ onClose, ...content }: SceneContent): React.JSX.Element {

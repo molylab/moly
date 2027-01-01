@@ -1,0 +1,104 @@
+/* How Moly's shared drawing moves, and the outline it is drawn with, the same in both themes. */
+:root {
+  --moly-outline: #2b3142;
+}
+
+.moly-art {
+  display: block;
+  overflow: visible;
+}
+.moly-art * {
+  transform-box: view-box;
+}
+.moly-art-head {
+  transform-origin: 64px 78px;
+  transition: transform 0.35s var(--overshoot);
+}
+.moly-art-ear-left {
+  transform-origin: 44px 32px;
+  transition: transform 0.4s var(--overshoot);
+}
+.moly-art-ear-right {
+  transform-origin: 84px 32px;
+  transition: transform 0.4s var(--overshoot);
+}
+.moly-art-knot {
+  transform-origin: 64px 26px;
+  animation: moly-knot 3.4s ease-in-out infinite;
+}
+.moly-art-look {
+  transform: translate(calc(var(--moly-look-x, 0) * 3px), calc(var(--moly-look-y, 0) * 2.4px));
+  transition: transform 0.18s ease-out;
+}
+.moly-art-lids {
+  transform-origin: 64px 51px;
+  animation: moly-blink 4.2s infinite;
+}
+.moly-art.is-hopeful .moly-art-ear-left {
+  transform: rotate(14deg);
+}
+.moly-art.is-hopeful .moly-art-ear-right {
+  transform: rotate(-14deg);
+}
+.moly-art:is(.is-sad, .is-worried) .moly-art-ear-left {
+  transform: rotate(-7deg) translateY(4px);
+}
+.moly-art:is(.is-sad, .is-worried) .moly-art-ear-right {
+  transform: rotate(7deg) translateY(4px);
+}
+.moly-art:is(.is-sad, .is-worried) .moly-art-head {
+  transform: translateY(5px) rotate(-5deg);
+}
+.moly-art:is(.is-sad, .is-worried) .moly-art-look {
+  transform: translate(0, 3px);
+}
+.moly-art.is-asleep .moly-art-head {
+  transform: translateY(6px) rotate(5deg);
+}
+.moly-art.is-joy .moly-art-ear-left {
+  animation: moly-flap-left 0.32s ease-in-out 5 alternate;
+}
+.moly-art.is-joy .moly-art-ear-right {
+  animation: moly-flap-right 0.32s ease-in-out 5 alternate;
+}
+
+@keyframes moly-knot {
+  0%,
+  86%,
+  100% {
+    transform: rotate(0);
+  }
+  89% {
+    transform: rotate(9deg);
+  }
+  92% {
+    transform: rotate(-7deg);
+  }
+  96% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes moly-blink {
+  0%,
+  44%,
+  48%,
+  93%,
+  97%,
+  100% {
+    transform: scaleY(1);
+  }
+  46%,
+  95% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes moly-flap-left {
+  to {
+    transform: rotate(24deg);
+  }
+}
+@keyframes moly-flap-right {
+  to {
+    transform: rotate(-24deg);
+  }
+}

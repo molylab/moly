@@ -1,11 +1,11 @@
 import { useRef } from 'react'
 import { useStarFlight, useStarGift } from './hooks'
-import { MolyArt } from './MolyArt'
+import { MolyArt } from '../moly/MolyArt'
 import type { SceneProps } from './SceneBody'
 import { SceneDialog } from './SceneDialog'
 import { starPath } from './star-path'
 
-// Points on MolyArt's own drawing, so the constellation turns into her without a shift.
+// Points on MolyArt's bust, so the constellation turns into her without a shift.
 const NOSE = [64, 62] as const
 const EYES = [
   [52, 51],

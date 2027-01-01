@@ -129,23 +129,3 @@ export function useStarFlight(
   useBurst(to, landed, sparks)
   return landed
 }
-
-const clamp = (value: number): number => Math.max(-1, Math.min(1, value))
-
-// Moly's eyes follow the pointer over the scene: star.css reads where to look from the two properties.
-export function usePointerLook(ref: RefObject<HTMLElement | null>, active: boolean): void {
-  useEffect(() => {
-    if (!active || reducedMotion()) return
-    const look = ({ clientX, clientY }: PointerEvent): void => {
-      const scene = ref.current
-      if (!scene) return
-      const { left, top, width, height } = scene.getBoundingClientRect()
-      const x = clamp((clientX - left - width / 2) / (width / 2))
-      const y = clamp((clientY - top) / (height / 2))
-      scene.style.setProperty('--star-look-x', x.toFixed(3))
-      scene.style.setProperty('--star-look-y', y.toFixed(3))
-    }
-    window.addEventListener('pointermove', look)
-    return () => window.removeEventListener('pointermove', look)
-  }, [ref, active])
-}

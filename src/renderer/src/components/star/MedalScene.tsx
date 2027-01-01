@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useLanding, useStarGift } from './hooks'
-import { MolyArt } from './MolyArt'
+import { MolyArt } from '../moly/MolyArt'
 import type { SceneProps } from './SceneBody'
 import { SceneDialog } from './SceneDialog'
 import { starPath } from './star-path'

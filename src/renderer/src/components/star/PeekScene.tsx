@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useStarFlight, useStarGift } from './hooks'
-import { MolyArt, type Mood } from './MolyArt'
+import { MolyArt, type Mood } from '../moly/MolyArt'
 import type { SceneProps } from './SceneBody'
 import { SceneDialog } from './SceneDialog'
 import { StarShape } from './StarShape'
@@ -40,7 +40,7 @@ export function PeekScene({ accounts, onClose }: SceneProps): React.JSX.Element 
 function Paws(): React.JSX.Element {
   return (
     <svg className="star-peek-paws" viewBox="0 0 150 30" aria-hidden>
-      <g fill="#fff" stroke="var(--star-ink)" strokeWidth="3" strokeLinecap="round">
+      <g fill="#fff" stroke="var(--moly-outline)" strokeWidth="3" strokeLinecap="round">
         <rect x="16" y="3" width="32" height="23" rx="11.5" />
         <path d="M27 17v7M37 17v7" strokeWidth="2" />
         <rect x="102" y="3" width="32" height="23" rx="11.5" />
