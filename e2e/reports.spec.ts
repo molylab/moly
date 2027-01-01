@@ -14,9 +14,12 @@ test('a copy that reports a problem fails its test unless the test declares the 
   const reported: string[] = []
   try {
     // A directory where the state file is renamed into place fails the write and nothing else in
-    // the user data folder, so the exit log stays writable.
-    await rm(stateFile)
-    await mkdir(stateFile)
+    // the user data folder, so the exit log stays writable. A save still queued from launch can
+    // put the file back between the two steps, so they repeat until the directory is there.
+    await expect(async () => {
+      await rm(stateFile, { force: true })
+      await mkdir(stateFile)
+    }).toPass({ timeout: 15_000 })
     await launched.page.evaluate(() => window.moly.createSpace('Unsaved'))
     await expect.poll(() => readExitLog(userData)).toContain(testCopyReportLine)
     reported.push(message)
