@@ -75,7 +75,12 @@ export function blamedTask(
   return named.length === 1 ? (named[0]?.id ?? null) : null
 }
 
+const WORD_CHARS = String.raw`\p{L}\p{M}\p{N}_`
+
 // The text names the path, also at the end of an absolute one, and not as the start of a longer one.
 function names(text: string, path: string): boolean {
-  return new RegExp(`(^|[^\\w.-])${escapeRegExp(path)}(?![\\w/-]|\\.\\w)`).test(text)
+  return new RegExp(
+    `(^|[^${WORD_CHARS}.-])${escapeRegExp(path)}(?![${WORD_CHARS}/-]|\\.[${WORD_CHARS}])`,
+    'u'
+  ).test(text)
 }

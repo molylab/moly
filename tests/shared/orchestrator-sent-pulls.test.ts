@@ -43,6 +43,31 @@ describe('which task a failure goes to', () => {
     expect(blamedTask(tasks, ['checks'], 'FAIL src/limits.ts.bak')).toBeNull()
   })
 
+  it('does not find a changed file inside a longer name in another language', () => {
+    const named = [
+      { id: 'short', files: ['\u0442\u0435\u0441\u0442.ts'] },
+      { id: 'long', files: ['\u043c\u043e\u0439\u0442\u0435\u0441\u0442.ts'] }
+    ]
+    expect(
+      blamedTask(named, ['checks'], 'FAIL \u043c\u043e\u0439\u0442\u0435\u0441\u0442.ts')
+    ).toBe('long')
+  })
+
+  it('does not take a name that goes on in another language, or with a vowel sign', () => {
+    // The second name adds only a combining mark to the first.
+    const named = [
+      { id: 'short', files: ['docs/\u0928\u092e\u0938\u094d\u0924'] },
+      { id: 'long', files: ['docs/\u0928\u092e\u0938\u094d\u0924\u0947'] }
+    ]
+    expect(blamedTask(named, ['checks'], 'FAIL docs/\u0928\u092e\u0938\u094d\u0924\u0947')).toBe(
+      'long'
+    )
+    expect(blamedTask(tasks, ['checks'], 'FAIL src/limits.ts\u0445')).toBeNull()
+    expect(
+      blamedTask(tasks, ['checks'], 'FAIL src/limits.ts.\u0441\u0442\u0430\u0440\u044b\u0439')
+    ).toBeNull()
+  })
+
   it('cannot trace a conflict or remarks among several tasks', () => {
     expect(blamedTask(tasks, ['checks', 'conflict'], 'src/chat.ts')).toBeNull()
     expect(blamedTask(tasks, ['remarks'], 'src/chat.ts')).toBeNull()

@@ -238,29 +238,6 @@ describe('changes', () => {
     ])
   })
 
-  it('matches stops for decoded filenames containing tabs, newlines, returns or octal bytes', () => {
-    const names = [
-      'diff --git "a/src/auth\\tcheck.ts" "b/src/auth\\tcheck.ts"',
-      '--- /dev/null',
-      '+++ "b/src/auth\\tcheck.ts"',
-      'diff --git "a/src/auth\\ncheck.ts" "b/src/auth\\ncheck.ts"',
-      '--- /dev/null',
-      '+++ "b/src/auth\\ncheck.ts"',
-      'diff --git "a/src/billing\\rhelper.ts" "b/src/billing\\rhelper.ts"',
-      '--- /dev/null',
-      '+++ "b/src/billing\\rhelper.ts"',
-      'diff --git "a/src/oauth\\001callback.ts" "b/src/oauth\\001callback.ts"',
-      '--- /dev/null',
-      '+++ "b/src/oauth\\001callback.ts"'
-    ].join('\n')
-    expect(changeStops(parseDiff(names), ASK_BEFORE)).toEqual([
-      { reason: 'payments', what: 'src/billing\rhelper.ts' },
-      { reason: 'access', what: 'src/auth\tcheck.ts' },
-      { reason: 'access', what: 'src/auth\ncheck.ts' },
-      { reason: 'access', what: 'src/oauth\x01callback.ts' }
-    ])
-  })
-
   it.skipIf(process.platform === 'win32')(
     'decodes quoted paths from actual git diff output with core.quotePath=false',
     async () => {

@@ -226,14 +226,13 @@ export function parseDiff(diff: string): ChangedFile[] {
 // Git ends a name that has a space with a tab, and C-quotes one with control chars, " or \.
 function pathOf(name: string): string {
   const written = name.replace(/\t$/, '')
-  const plain =
-    written.length >= 2 && written.startsWith('"') && written.endsWith('"')
-      ? written
-          .slice(1, -1)
-          .replace(/\\([0-3][0-7]{2}|[abtnvfr"\\])/g, (_, code: string) =>
-            code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (GIT_ESCAPES[code] ?? code)
-          )
-      : written
+  const plain = written.startsWith('"')
+    ? written
+        .slice(1, -1)
+        .replace(/\\([0-3][0-7]{2}|[abtnvfr"\\])/g, (_, code: string) =>
+          code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (GIT_ESCAPES[code] ?? code)
+        )
+    : written
   return plain.slice(2)
 }
 

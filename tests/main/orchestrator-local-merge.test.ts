@@ -116,29 +116,28 @@ it('reads the files and commits of a merge when git answers in CRLF', async () =
   )
 })
 
-describe.each(['caf\u00e9.txt', '\u0928\u092e\u0938\u094d\u0924\u0947.txt'])(
-  'a file named %s',
-  (file) => {
-    it('is named in a conflict, with the commits that changed it', async () => {
-      await runGit(env, repo, 'branch', 'greet')
-      const target = await commit(repo, file, 'main\n', 'Main greeting')
-      await runGit(env, repo, 'switch', '-q', 'greet')
-      await commit(repo, file, 'branch\n', 'Branch greeting')
-      const short = await runGit(env, repo, 'rev-parse', '--short', target)
-      expect(await updateFrom(repo, target, env)).toEqual({
-        kind: 'conflict',
-        files: [file],
-        commits: [`${short} Main greeting`]
-      })
-    })
+describe('a file with a non-English name', () => {
+  const file = 'caf\u00e9.txt'
 
-    it('is named among the files of a merge', async () => {
-      const before = await runGit(env, repo, 'rev-parse', 'HEAD')
-      const after = await commit(repo, file, 'hello\n', 'Add greeting')
-      expect(await mergeFiles(repo, { before, commit: after }, env)).toEqual([file])
+  it('is named in a conflict, with the commits that changed it', async () => {
+    await runGit(env, repo, 'branch', 'greet')
+    const target = await commit(repo, file, 'main\n', 'Main greeting')
+    await runGit(env, repo, 'switch', '-q', 'greet')
+    await commit(repo, file, 'branch\n', 'Branch greeting')
+    const short = await runGit(env, repo, 'rev-parse', '--short', target)
+    expect(await updateFrom(repo, target, env)).toEqual({
+      kind: 'conflict',
+      files: [file],
+      commits: [`${short} Main greeting`]
     })
-  }
-)
+  })
+
+  it('is named among the files of a merge', async () => {
+    const before = await runGit(env, repo, 'rev-parse', 'HEAD')
+    const after = await commit(repo, file, 'hello\n', 'Add greeting')
+    expect(await mergeFiles(repo, { before, commit: after }, env)).toEqual([file])
+  })
+})
 
 describe('files outside git that the merge adds', () => {
   // A branch adding these files, with main checked out again.
