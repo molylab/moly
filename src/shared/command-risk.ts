@@ -28,21 +28,19 @@ const NETWORK = setOf('curl wget ssh scp rsync nc ping brew')
 const PATTERN_FIRST = setOf('grep rg ag sed awk')
 const NULL_DEVICES = setOf('/dev/null /dev/stdout /dev/stderr')
 
-const GIT_HISTORY = setOf(
-  'status log diff show blame shortlog describe rev-parse ls-files grep reflog'
-)
+const GIT_HISTORY = setOf('status log diff show blame shortlog describe rev-parse ls-files reflog')
 const GIT_LOCAL = setOf(
   'add commit checkout switch restore merge rebase cherry-pick revert mv stash tag branch reset'
 )
 const GIT_NETWORK = setOf('fetch pull clone ls-remote submodule')
 // The last part of a setting's name when its value is a program git runs, or a path that can name one.
 const GIT_PROGRAM_SETTINGS = setOf(
-  'askpass clean cmd command defaultkeycommand difffilter driver editor external fsmonitor gitproxy helper hookspath pager path process program smudge sshcommand textconv uploadpack'
+  'alternaterefscommand askpass clean cmd command defaultkeycommand difffilter driver editor external fsmonitor gitproxy helper hookspath pager path process program smudge sshcommand textconv uploadpack'
 )
 const INERT_SETTING_VALUE = /^(?:true|yes|on|1|false|no|off|0|cat|:|\/dev\/null)?$/i
 // A folder or file called `cat` or `1` is as real as any other.
 const INERT_PATH_VALUE = /^(?:\/dev\/null)?$/
-// `grep` only: in `diff` and `log` -O names an order file. The letters left out take the rest of the word.
+// The letters left out take the rest of the word.
 const GREP_OPENS_IN_PROGRAM = /^(?:-[^-efABCm]*O|--op[a-z-]*=)./
 const PACKAGE_MANAGERS = setOf('npm pnpm yarn bun')
 const PACKAGE_NETWORK = setOf(
@@ -380,10 +378,27 @@ function gitSettingNamesProgram(name: string): boolean {
 }
 
 function gitSettingRunsProgram(setting: string): boolean {
-  const at = setting.indexOf('=')
-  const name = at === -1 ? setting : setting.slice(0, at)
+  const [name] = setting.split('=', 1)
   const inert = /path$/i.test(name) ? INERT_PATH_VALUE : INERT_SETTING_VALUE
-  return gitSettingNamesProgram(name) && !inert.test(at === -1 ? '' : setting.slice(at + 1))
+  return gitSettingNamesProgram(name) && !inert.test(setting.slice(name.length + 1))
+}
+
+// `grep` only: in `diff` and `log` -O names an order file.
+function grepOpensProgram(options: string[]): boolean {
+  for (let i = 0; i < options.length && options[i] !== '--'; i++) {
+    if (GREP_OPENS_IN_PROGRAM.test(options[i])) return true
+    // The word after a lone -e is the text searched for.
+    if (/^-[^-efABCm]*e$/.test(options[i])) i++
+  }
+  return false
+}
+
+// `words` come from `gitWords`.
+function gitWritesOutput(words: string[]): boolean {
+  return words.some((word, i) => {
+    const target = word === '--output' ? words[i + 1] : /^--output=(.*)/s.exec(word)?.[1]
+    return target !== undefined && !NULL_DEVICES.has(target)
+  })
 }
 
 function gitRisk(args: string[]): Risk {
@@ -394,27 +409,26 @@ function gitRisk(args: string[]): Risk {
     const [flag, value = ''] = rest.splice(0, takesNext ? 2 : 1)
     if (flag === '-c') runsProgram ||= gitSettingRunsProgram(value)
     // `name=VARIABLE`: the value cannot be read, and a name may hold `=`.
-    const fromEnv = flag === '--config-env' ? value : /^--config-env=(.*)/s.exec(flag)?.[1]
-    if (fromEnv !== undefined)
-      runsProgram ||= gitSettingNamesProgram(fromEnv.slice(0, fromEnv.lastIndexOf('=')))
+    const fromEnv = /^--config-env[= ](.*)=/s.exec(`${flag} ${value}`)
+    if (fromEnv) runsProgram ||= gitSettingNamesProgram(fromEnv[1])
   }
   const [sub, ...options] = rest
   if (sub === undefined) return UNKNOWN
   if (sub === 'push') return outside('publishes')
   if (gitDiscards(sub, options)) return outside('deletes')
   if (GIT_NETWORK.has(sub)) return outside('network')
-  const end = options.indexOf('--')
-  const flags = end === -1 ? options : options.slice(0, end)
-  if (sub === 'grep' && flags.some((flag) => GREP_OPENS_IN_PROGRAM.test(flag))) runsProgram = true
   if (runsProgram) return UNKNOWN
+  // `grep` has no --output, so it is answered before the words are read for one.
+  if (sub === 'grep') return grepOpensProgram(options) ? UNKNOWN : safe('history')
   const words = gitWords(sub, options)
-  const history = words.some((word) => /^--output(?:=|$)/.test(word)) ? LOCAL : safe('history')
-  if (GIT_HISTORY.has(sub)) return history
+  const historyRisk = gitWritesOutput(words) ? LOCAL : safe('history')
+  if (GIT_HISTORY.has(sub)) return historyRisk
+  const end = options.indexOf('--')
   // A name after `--` is still a name to create.
   const listing =
     words.every((word) => /^-(?![dDmMu]$)/.test(word)) && (end === -1 || end === options.length - 1)
   if ((sub === 'branch' || sub === 'tag' || sub === 'remote') && listing) return safe('history')
-  if (sub === 'stash' && (options[0] === 'list' || options[0] === 'show')) return history
+  if (sub === 'stash' && (options[0] === 'list' || options[0] === 'show')) return historyRisk
   return GIT_LOCAL.has(sub) ? LOCAL : UNKNOWN
 }
 

@@ -50,7 +50,10 @@ describe('commands that change nothing', () => {
     'git grep -eO src',
     'git grep -- -O./x.sh',
     'git diff -Oorder.txt',
-    'git log -Oorder.txt'
+    'git grep -e -O2',
+    'git grep -n -e --output -- src',
+    'git log --grep --output',
+    'git diff --output=/dev/null'
   ])('%s looks at the history', (command) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'safe', kind: 'history' })
   })
@@ -295,7 +298,9 @@ describe('commands Moly cannot read', () => {
     'git -c core.hooksPath=./hooks commit -m "Board cards"',
     'git -c core.hooksPath=cat commit -m "Board cards"',
     'git -c include.path=1 diff',
+    // İ grows when lower-cased, which must not move where the value starts.
     'git -c filter.İ.clean=xcat add -A',
+    'git -c core.alternateRefsCommand=./x.sh log --alternate-refs',
     'git --config-env=diff.external=PROGRAM diff',
     'git --config-env diff.external=PROGRAM diff',
     'git --config-env=diff.a=b.command=PROGRAM diff',
