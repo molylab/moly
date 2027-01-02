@@ -1,13 +1,27 @@
+import { spawnSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import {
   readSleepDisabled,
   startSleepWatchdog,
   switchSleep,
+  watchdogScript,
   type RunSync,
   type SpawnWatchdog
 } from '../../../src/main/lid/pmset'
+import { shellQuote } from '../../../src/main/shell-quote'
 import type { ChildProcess } from '../../../src/main/process/spawn'
 import { tEnglish } from '../../../src/renderer/src/strings/t'
 
@@ -93,15 +107,33 @@ function fakeWatchdog(stdin: PassThrough | null = new PassThrough()): {
 }
 
 const MARKER = '/Users/a/Library/Application Support/Moly Lab/mac-sleep-off'
+const HOLDERS = '/Users/a/Library/Application Support/Moly Lab/lid-holders'
 
 describe('startSleepWatchdog', () => {
-  it('starts a shell that waits for the end of its input, then switches sleep on and deletes the marker', () => {
+  it('starts a shell that waits for the end of its input, checks lid-holders, then switches sleep on and deletes the marker', () => {
     const { spawn } = fakeWatchdog()
-    startSleepWatchdog(spawn, "/Users/a/Library/Application Support/Moly Lab/it's", vi.fn())
+    const marker = "/Users/a/Library/Application Support/Moly Lab/it's"
+    const holders = '/Users/a/Library/Application Support/Moly Lab/lid-holders'
+    startSleepWatchdog(spawn, marker, vi.fn(), { holders, selfPid: 42 })
     expect(spawn).toHaveBeenCalledWith('/bin/sh', [
       '-c',
-      "read -r _; /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0 && exec /bin/rm -f -- '/Users/a/Library/Application Support/Moly Lab/it'\\''s'"
+      watchdogScript(marker, { holders, selfPid: 42 })
     ])
+    const script = spawn.mock.calls[0][1][1]
+    expect(script.startsWith('read -r _\n')).toBe(true)
+    expect(script).toContain(`holders=${shellQuote(holders)}`)
+    expect(script).toContain('[ "$name" = 42 ] && continue')
+    expect(
+      script.endsWith(
+        `'/usr/bin/sudo' -n '/usr/bin/pmset' -a disablesleep 0 && exec '/bin/rm' -f -- '/Users/a/Library/Application Support/Moly Lab/it'\\''s'`
+      )
+    ).toBe(true)
+  })
+
+  it('defaults holders next to the marker when options are omitted', () => {
+    const { spawn } = fakeWatchdog()
+    startSleepWatchdog(spawn, MARKER, vi.fn())
+    expect(spawn.mock.calls[0][1][1]).toContain(`holders=${shellQuote(HOLDERS)}`)
   })
 
   it('kills the shell before closing its input, so a stop switches nothing', () => {
@@ -144,5 +176,157 @@ describe('startSleepWatchdog', () => {
     child.emit('error', Object.assign(new Error('spawn EMFILE'), { code: 'EMFILE' }))
     expect(lost).toHaveBeenCalledTimes(1)
     expect(stop).not.toThrow()
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('watchdogScript multi-instance behavior', () => {
+  const roots: string[] = []
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  })
+
+  function runWatchdog(options: {
+    selfPid?: number
+    setup?: (paths: { holders: string; marker: string; psOut: string; nowSec: number }) => void
+  }): { pmsetCalled: boolean; markerExists: boolean; holderFiles: string[]; stderr: string } {
+    const root = mkdtempSync(join(tmpdir(), 'moly-watchdog-'))
+    roots.push(root)
+    const holders = join(root, "it's holders")
+    const marker = join(root, "it's marker")
+    const logFile = join(root, 'sudo.log')
+    const psOut = join(root, 'ps.out')
+    const fakeSudo = join(root, 'sudo')
+    const fakePs = join(root, 'ps')
+    writeFileSync(marker, '')
+    writeFileSync(fakeSudo, `#!/bin/sh\necho "$*" >> ${shellQuote(logFile)}\n`, { mode: 0o755 })
+    writeFileSync(fakePs, `#!/bin/sh\ncat ${shellQuote(psOut)} 2>/dev/null || exit 1\n`, {
+      mode: 0o755
+    })
+    const nowSec = Math.floor(Date.now() / 1000)
+    options.setup?.({ holders, marker, psOut, nowSec })
+    const script = watchdogScript(marker, {
+      holders,
+      selfPid: options.selfPid,
+      commands: {
+        sudo: fakeSudo,
+        pmset: '/usr/bin/pmset',
+        rm: '/bin/rm',
+        ps: fakePs,
+        date: '/bin/date',
+        awk: '/usr/bin/awk'
+      }
+    })
+    const result = spawnSync('/bin/sh', ['-c', script], { input: '', encoding: 'utf8' })
+    expect(result.status).toBe(0)
+    const pmsetCalled = existsSync(logFile)
+    if (pmsetCalled) unlinkSync(logFile)
+    return {
+      pmsetCalled,
+      markerExists: existsSync(marker),
+      holderFiles: existsSync(holders) ? readdirSync(holders).sort() : [],
+      stderr: result.stderr
+    }
+  }
+
+  it('restores sleep and deletes the marker when lid-holders does not exist', () => {
+    const out = runWatchdog({})
+    expect(out).toEqual({ pmsetCalled: true, markerExists: false, holderFiles: [], stderr: '' })
+  })
+
+  it('keeps sleep off and leaves the marker when another live holder exists', () => {
+    const out = runWatchdog({
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, String(process.pid)), String((nowSec - 125) * 1000))
+        writeFileSync(psOut, 'S  02:05\n')
+      }
+    })
+    expect(out).toEqual({
+      pmsetCalled: false,
+      markerExists: true,
+      holderFiles: [String(process.pid)],
+      stderr: ''
+    })
+  })
+
+  it('parses elapsed time with leading zeros without octal errors', () => {
+    const out = runWatchdog({
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        const elapsed = 86400 + 8 * 3600 + 9 * 60 + 8
+        writeFileSync(join(holders, String(process.pid)), String((nowSec - elapsed) * 1000))
+        writeFileSync(psOut, 'S  1-08:09:08\n')
+      }
+    })
+    expect(out.pmsetCalled).toBe(false)
+    expect(out.markerExists).toBe(true)
+  })
+
+  it('respects the 60s start-time tolerance and removes reused pid entries', () => {
+    const within = runWatchdog({
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, String(process.pid)), String((nowSec - 60) * 1000))
+        writeFileSync(psOut, 'S  00:00\n')
+      }
+    })
+    expect(within.pmsetCalled).toBe(false)
+    expect(within.markerExists).toBe(true)
+
+    const reused = runWatchdog({
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, String(process.pid)), String((nowSec - 3600) * 1000))
+        writeFileSync(psOut, 'S  00:10\n')
+      }
+    })
+    expect(reused).toEqual({ pmsetCalled: true, markerExists: false, holderFiles: [], stderr: '' })
+  })
+
+  it('removes dead and zombie holder entries and restores sleep', () => {
+    const dead = runWatchdog({
+      setup: ({ holders, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, '999999'), String(nowSec * 1000))
+      }
+    })
+    expect(dead).toEqual({ pmsetCalled: true, markerExists: false, holderFiles: [], stderr: '' })
+
+    const zombie = runWatchdog({
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, String(process.pid)), String(nowSec * 1000))
+        writeFileSync(psOut, 'Z+  00:05\n')
+      }
+    })
+    expect(zombie).toEqual({ pmsetCalled: true, markerExists: false, holderFiles: [], stderr: '' })
+  })
+
+  it('skips malformed, multiline, and temp entries without deleting them', () => {
+    const out = runWatchdog({
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, String(process.pid)), `${nowSec * 1000}\nsecond`)
+        writeFileSync(join(holders, '.temp.tmp'), String(nowSec * 1000))
+        writeFileSync(psOut, 'S  00:00\n')
+      }
+    })
+    expect(out.pmsetCalled).toBe(true)
+    expect(out.markerExists).toBe(false)
+    expect(out.holderFiles).toEqual(['.temp.tmp', String(process.pid)])
+  })
+
+  it('skips selfPid so a crashing instance does not hold sleep off for itself', () => {
+    const out = runWatchdog({
+      selfPid: process.pid,
+      setup: ({ holders, psOut, nowSec }) => {
+        mkdirSync(holders)
+        writeFileSync(join(holders, String(process.pid)), String(nowSec * 1000))
+        writeFileSync(psOut, 'S  00:05\n')
+      }
+    })
+    expect(out.pmsetCalled).toBe(true)
+    expect(out.markerExists).toBe(false)
+    expect(out.holderFiles).toEqual([String(process.pid)])
   })
 })

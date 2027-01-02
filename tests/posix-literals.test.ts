@@ -47,7 +47,7 @@ const ALLOWED: Record<string, number> = {
   'tests/main/launch.test.ts': 1, // macOS-marked case
   'tests/main/lid/mac-sleep-hold.test.ts': 3, // macOS command text compared as data against a fake runner, never run
   'tests/main/lid/mac-sleep.test.ts': 1, // text read as data, never run
-  'tests/main/lid/pmset.test.ts': 6, // macOS command text compared as data against a fake runner, never run
+  'tests/main/lid/pmset.test.ts': 11, // macOS command text compared as data; sh tests skipped on Windows
   'tests/main/lid/sleep-permission.test.ts': 6, // macOS command text compared as data against a fake runner, never run
   'tests/main/line-endings.test.ts': 4, // macOS-marked case
   'tests/main/memory-used.test.ts': 8, // macOS branch of a pure function
