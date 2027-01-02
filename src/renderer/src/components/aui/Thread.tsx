@@ -31,8 +31,8 @@ import {
   AssistantTextPart,
   FilePart,
   ImagePart,
+  ReplyImagePart,
   TextPart,
-  ThumbnailPart,
   ToolPart,
   UserTextPart
 } from './parts'
@@ -60,7 +60,7 @@ const PARTS = {
 
 const USER_PARTS = { ...PARTS, Text: UserTextPart }
 
-const ASSISTANT_PARTS = { ...PARTS, Text: MarkdownTextPart, Image: ThumbnailPart }
+const ASSISTANT_PARTS = { ...PARTS, Text: MarkdownTextPart, Image: ReplyImagePart }
 
 const COPY_PIECE_PARTS = { ...ASSISTANT_PARTS, Text: AssistantTextPart }
 

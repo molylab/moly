@@ -613,7 +613,7 @@ it('grows a live failure row with a stable id and summed call times, caching unc
   expect(content).toHaveLength(1)
   expect(content[0]).toMatchObject({
     toolCallId: 'wait1',
-    args: { count: 3, durationMs: 180000 },
+    args: { ids: ['wait1', 'wait2', 'wait3'], durationMs: 180000 },
     result: '```\ntimed out\n```'
   })
   const withReply = convert([
@@ -636,7 +636,7 @@ it('updates a folded row when a running retry fails and when its result changes'
   expect(convert([first, running])[0].content).toHaveLength(2)
   const second = failedWait('wait2')
   expect(convert([first, second])[0].content).toMatchObject([
-    { args: { count: 2, durationMs: 120000 } }
+    { args: { ids: ['wait1', 'wait2'], durationMs: 120000 } }
   ])
   expect(
     convert([first, failedWait('wait2', { output: 'permission denied' })])[0].content
@@ -667,7 +667,7 @@ it('omits a folded total when a call has no valid timing', () => {
     failedWait('wait1'),
     failedWait('wait2', { startedAt: 'invalid' })
   ])[0].content
-  expect(content).toMatchObject([{ args: { count: 2, durationMs: undefined } }])
+  expect(content).toMatchObject([{ args: { ids: ['wait1', 'wait2'], durationMs: undefined } }])
 })
 
 it('retains each folded failure diagnostic and attachment', () => {
@@ -683,7 +683,7 @@ it('retains each folded failure diagnostic and attachment', () => {
   const saved = structuredClone(calls)
   const content = threadConverter()(calls)[0].content
   expect(content).toMatchObject([
-    { args: { count: 2 }, result: 'timed out\nSecond diagnostic' },
+    { args: { ids: ['wait1', 'wait2'] }, result: 'timed out\nSecond diagnostic' },
     { type: 'data-media', data: { url: 'https://cdn.higgsfield.ai/retry.mp4' } }
   ])
   expect(content).toHaveLength(2)

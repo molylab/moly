@@ -5,10 +5,13 @@ import { t } from '../../strings/t'
 export function ZoomDialog({
   src,
   kind = 'image',
+  still = false,
   onClose
 }: {
   src: string
   kind?: 'image' | 'video'
+  // Drawn again while already open: no opening animation.
+  still?: boolean
   onClose: () => void
 }): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -18,7 +21,7 @@ export function ZoomDialog({
       ref={dialog}
       closedby="any"
       aria-label={t(kind === 'video' ? 'chat.video' : 'chat.image')}
-      className="m-auto max-h-none max-w-none bg-transparent p-0 backdrop:bg-scrim"
+      className={`m-auto max-h-none max-w-none bg-transparent p-0 backdrop:bg-scrim ${still ? 'animate-none backdrop:animate-none' : ''}`}
       onClose={onClose}
       onClick={(event) => {
         if (kind === 'image' || event.target === event.currentTarget) dialog.current?.close()
@@ -41,13 +44,20 @@ export function ZoomDialog({
 export function ZoomableImage({
   src,
   className,
-  onError
+  onError,
+  open: expanded,
+  onOpenChange
 }: {
   src: string
   className: string
   onError?: () => void
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const [still, setStill] = useState(expanded === true)
+  const open = expanded ?? internalOpen
+  const setOpen = onOpenChange ?? setInternalOpen
   return (
     <>
       <button
@@ -58,7 +68,16 @@ export function ZoomableImage({
       >
         <img src={src} alt="" className={className} onError={onError} />
       </button>
-      {open && <ZoomDialog src={src} onClose={() => setOpen(false)} />}
+      {open && (
+        <ZoomDialog
+          src={src}
+          still={still}
+          onClose={() => {
+            setStill(false)
+            setOpen(false)
+          }}
+        />
+      )}
     </>
   )
 }

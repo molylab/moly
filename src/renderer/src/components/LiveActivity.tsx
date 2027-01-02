@@ -8,7 +8,7 @@ import { pauseOffscreen } from '../offscreen-motion'
 import { shownSteps, stepCount } from '../steps-summary'
 import { t } from '../strings/t'
 import { ReplyName } from './aui/ReplyName'
-import { useFoldOpen } from './aui/step-folds'
+import { useFoldOpen, useStepControl } from './aui/step-folds'
 import { StepList } from './aui/ToolSteps'
 import { StatusGlyph } from './StatusGlyph'
 
@@ -25,7 +25,9 @@ export function LiveActivity({
   agent?: AgentKind
 }): React.JSX.Element | null {
   const listId = useId()
-  const [open, setOpen] = useFoldOpen(steps.map(({ id }) => id))
+  const ids = steps.map(({ id }) => id)
+  const [open, setOpen] = useFoldOpen(ids)
+  const buttonRef = useStepControl('fold', ids)
   if (!activity) return null
   const { label, retry } = activity
   const shown = shownSteps(steps)
@@ -57,6 +59,7 @@ export function LiveActivity({
         <div role="status" title={retry?.title}>
           {shown.length > 0 ? (
             <button
+              ref={buttonRef}
               type="button"
               className="flex min-h-[26px] w-full min-w-0 items-center gap-2 text-left hover:text-fg-2"
               aria-expanded={open}

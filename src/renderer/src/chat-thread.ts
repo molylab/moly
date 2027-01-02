@@ -43,7 +43,8 @@ export type ToolArgs = {
   input?: ToolInput
   startedAt?: string
   completedAt?: string
-  count?: number
+  // The calls one row of repeated failures stands for.
+  ids?: string[]
   durationMs?: number
 }
 
@@ -447,7 +448,7 @@ function toolParts(item: ToolItem, failures?: ToolItem[]): Part[] {
     completedAt: last.completedAt,
     ...(failures
       ? {
-          count: failures.length,
+          ids: failures.map(({ id }) => id),
           durationMs: failures.every(
             (tool) =>
               Number.isFinite(Date.parse(tool.startedAt)) &&

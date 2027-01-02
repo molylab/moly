@@ -3,15 +3,22 @@ import { Disclosure } from '../Disclosure'
 import type { StepsArgs, ToolStep } from '../../chat-thread'
 import { isTool, shownSteps, stepsSummary } from '../../steps-summary'
 import { ThumbnailPart, ToolRow } from './parts'
-import { StepFoldsContext, useFoldOpen } from './step-folds'
+import { StepFoldsContext, useFoldOpen, useStepControl } from './step-folds'
 
 export function ToolSteps({ steps }: StepsArgs): React.JSX.Element | null {
   const { liveIds } = useContext(StepFoldsContext)
   const shown = shownSteps(steps)
-  const [open, setOpen] = useFoldOpen(steps.map(({ id }) => id))
+  const ids = steps.map(({ id }) => id)
+  const [open, setOpen] = useFoldOpen(ids)
+  const buttonRef = useStepControl('fold', ids)
   if (!shown.length || liveIds.has(steps[0].id)) return null
   return (
-    <Disclosure label={stepsSummary(steps)} expanded={open} onExpandedChange={setOpen}>
+    <Disclosure
+      buttonRef={buttonRef}
+      label={stepsSummary(steps)}
+      expanded={open}
+      onExpandedChange={setOpen}
+    >
       <StepList steps={shown} />
     </Disclosure>
   )
@@ -37,20 +44,32 @@ export function StepList({ steps }: StepsArgs): React.JSX.Element {
 }
 
 function Step({ step }: { step: ToolStep }): React.JSX.Element {
-  const [expanded, onExpandedChange] = useFoldOpen([`detail:${step.id}`])
   return (
     <div>
-      <ToolRow
-        details={{ ...step }}
-        result={step.output}
-        expanded={expanded}
-        onExpandedChange={onExpandedChange}
-      />
+      <ToolRow stepIds={[step.id]} details={{ ...step }} result={step.output} />
       {step.images?.map((image, index) => (
         <div key={index} className="mt-1">
-          <ThumbnailPart image={image} />
+          <StepPicture stepIds={[step.id]} index={index} image={image} />
         </div>
       ))}
+    </div>
+  )
+}
+
+export function StepPicture({
+  stepIds,
+  index,
+  image
+}: {
+  stepIds: readonly string[]
+  index: number
+  image: string
+}): React.JSX.Element {
+  const [open, onOpenChange] = useFoldOpen(stepIds.map((id) => `picture:${id}:${index}`))
+  const ref = useStepControl(`picture:${index}`, stepIds)
+  return (
+    <div ref={ref}>
+      <ThumbnailPart image={image} open={open} onOpenChange={onOpenChange} />
     </div>
   )
 }

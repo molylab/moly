@@ -19,7 +19,7 @@ export function ToolDetail({
   result: unknown
   names: Record<string, string>
 }): React.JSX.Element {
-  const count = details.count ?? 0
+  const count = details.ids?.length ?? 0
   const fields = molyScriptTool({ title: rawName })
     ? []
     : toolFields(details.input, names, currentLanguage())

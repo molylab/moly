@@ -734,3 +734,171 @@ it('shows two status lines and one spinner under a running reply with three back
   expect(rest).toEqual([])
   expect(container.querySelectorAll('.glyph-spin, .animate-spin')).toHaveLength(1)
 })
+
+const focused = (): string | null =>
+  document.activeElement instanceof HTMLButtonElement ? document.activeElement.textContent : null
+const settle = (): Promise<void> => act(async () => void vi.advanceTimersByTime(0))
+const focus = async (element: HTMLElement): Promise<void> => {
+  element.focus()
+  await click(element)
+}
+const shot: ChatItem = {
+  ...done,
+  content: [{ type: 'content', content: { type: 'image', mimeType: 'image/png', data: 'AA==' } }]
+}
+
+it('hands the focus on the line to the fold, so Enter answers nothing', async () => {
+  const sendQuickReply = vi.fn()
+  mockMoly({
+    getOptions: vi.fn().mockResolvedValue([]),
+    getSessionIdentity: vi.fn().mockResolvedValue(null),
+    sendQuickReply
+  })
+  const chat = openChat([user, done])
+  await focus(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  act(() =>
+    useMoly.setState({
+      quickReplies: {
+        s: {
+          id: 'q',
+          kind: 'generated',
+          loading: false,
+          question: 'File it?',
+          replies: [
+            { text: 'Yes', recommended: false },
+            { text: 'No', recommended: false }
+          ]
+        }
+      }
+    })
+  )
+  await chat.show([user, done, reply('a', 'File it?')])
+  await settle()
+  expect(focused()).toBe('1 step · 49s')
+  act(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+  })
+  expect(sendQuickReply).not.toHaveBeenCalled()
+})
+
+it("keeps the focus on a step's row and picture when they move, both ways", async () => {
+  const chat = openChat([user, shot])
+  await click(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  button(chat.container, 'Compute wave levelslevels ready49s').focus()
+  await chat.show([user, shot, reply('a', 'Found it.')])
+  await settle()
+  expect(chat.line()?.contains(document.activeElement)).toBe(false)
+  expect(focused()).toBe('Compute wave levelslevels ready49s')
+
+  await chat.show([user, shot])
+  await settle()
+  expect(chat.line()?.contains(document.activeElement)).toBe(true)
+  expect(focused()).toBe('Compute wave levelslevels ready49s')
+
+  button(chat.container, t('chat.openImage')).focus()
+  await chat.show([user, shot, reply('a', 'Found it.')])
+  await settle()
+  expect(document.activeElement).toBe(button(chat.container, t('chat.openImage')))
+})
+
+it('follows a focused step that fails to its own row', async () => {
+  const chat = openChat([user, tool, { ...tool, id: 'second', title: 'Second' }])
+  await click(button(chat.container, 'Running: Second· 2 steps0s'))
+  button(chat.container, 'Compute wave levelsnow').focus()
+  await chat.show([user, { ...failed, id: tool.id }, { ...tool, id: 'second', title: 'Second' }])
+  await settle()
+  expect(focused()).toContain('npm test')
+})
+
+it('follows a step that joins a failed row, or whose only fold turns into that row', async () => {
+  const chat = openChat([user, tool])
+  await focus(button(chat.container, 'Running: Compute wave levels· 1 step0s'))
+  await chat.show([user, { ...failed, id: tool.id }])
+  await settle()
+  expect(focused()).toContain('npm test')
+
+  await chat.show([user, failed, { ...tool, id: 'again', title: 'npm test' }])
+  await focus(button(chat.container, 'Running: npm test· 1 step0s'))
+  await chat.show([user, failed, { ...failed, id: 'again' }])
+  await settle()
+  expect(focused()).toContain('×2')
+})
+
+it('follows the opened steps when the line moves on, unless the person went elsewhere', async () => {
+  const next = { ...tool, id: 'next' }
+  const chat = openChat([user, done])
+  await focus(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  await chat.show([user, done, reply('a', 'Found it.'), next])
+  await settle()
+  expect(focused()).toBe('1 step · 49s')
+
+  await focus(button(chat.container, 'Running: Compute wave levels· 1 step0s'))
+  await chat.show([user, done, reply('a', 'Found it.'), next, reply('b', 'And more.')])
+  await settle()
+  expect(focused()).toBe('1 step')
+
+  const third = [user, done, reply('a', 'Found it.'), { ...next, id: 'third' }]
+  await chat.show(third)
+  await focus(button(chat.container, 'Running: Compute wave levels· 1 step0s'))
+  await chat.show([...third, reply('c', 'Still more.'), { ...next, id: 'fourth' }])
+  const field = chat.container.querySelector<HTMLElement>('textarea, [role="textbox"]')
+  field?.focus()
+  await settle()
+  expect(document.activeElement).toBe(field)
+})
+
+it('stays on a line that still shows some of its steps', async () => {
+  const third: ChatItem = { ...tool, id: 'third', title: 'Third' }
+  const chat = openChat([user, tool, { ...tool, id: failed.id }, third])
+  await focus(button(chat.container, 'Running: Third· 3 steps0s'))
+  await chat.show([user, done, failed, third])
+  await settle()
+  expect(document.activeElement).toBe(button(chat.container, 'Running: Third· 1 step0s'))
+})
+
+it('keeps a step that fails opened, with its picture enlarged', async () => {
+  const running: ChatItem = { ...shot, status: 'in_progress', completedAt: undefined }
+  const chat = openChat([user, running])
+  await click(button(chat.container, 'Running: Compute wave levels· 1 step0s'))
+  await focus(button(chat.container, 'Compute wave levelslevels readynow'))
+  await chat.show([user, { ...running, status: 'failed' }])
+  await settle()
+  expect(expanded(chat.container)).toContain(focused())
+
+  await chat.show([user, running])
+  await settle()
+  await focus(button(chat.container, t('chat.openImage')))
+  await chat.show([user, { ...running, status: 'failed' }])
+  await settle()
+  expect(chat.container.querySelector('dialog')?.open).toBe(true)
+  expect(document.activeElement).toBe(button(chat.container, t('chat.openImage')))
+})
+
+it('keeps a picture enlarged while a retry joins its failed row', async () => {
+  const first: ChatItem = { ...shot, id: 'first', title: 'npm test', status: 'failed' }
+  const chat = openChat([user, first])
+  await focus(button(chat.container, t('chat.openImage')))
+  await chat.show([user, first, { ...first, id: 'again' }])
+  await settle()
+  expect(chat.container.textContent).toContain('×2')
+  expect(chat.container.querySelector('dialog')?.open).toBe(true)
+  expect(document.activeElement).toBe(button(chat.container, t('chat.openImage')))
+})
+
+it('keeps an enlarged picture open through the move, until the person closes it', async () => {
+  const chat = openChat([user, shot])
+  await click(button(chat.container, 'Claude is thinking…· 1 step0s'))
+  await focus(button(chat.container, t('chat.openImage')))
+  await chat.show([user, shot, reply('a', 'Found it.')])
+  await settle()
+  const dialog = chat.container.querySelector('dialog')
+  expect(dialog?.open).toBe(true)
+  expect(dialog?.className).toContain('animate-none')
+  expect(document.activeElement).toBe(button(chat.container, t('chat.openImage')))
+  act(() => dialog?.close())
+  expect(chat.container.querySelector('dialog')).toBeNull()
+  await click(button(chat.container, t('chat.openImage')))
+  expect(chat.container.querySelector('dialog')?.className).not.toContain('animate-none')
+})

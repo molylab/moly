@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type Ref } from 'react'
 
 export function Disclosure({
   label,
@@ -7,6 +7,7 @@ export function Disclosure({
   children,
   expanded,
   onExpandedChange,
+  buttonRef,
   buttonClassName = 'flex items-center gap-1 text-left hover:text-fg-2'
 }: {
   label: ReactNode
@@ -14,6 +15,7 @@ export function Disclosure({
   children: ReactNode
   expanded?: boolean
   onExpandedChange?: (open: boolean) => void
+  buttonRef?: Ref<HTMLButtonElement>
   buttonClassName?: string
 }): React.JSX.Element {
   const [internalOpen, setOpen] = useState(false)
@@ -22,6 +24,7 @@ export function Disclosure({
     <div>
       <div className="group/disclosure relative flex min-h-[26px] items-center gap-1 text-xs text-muted">
         <button
+          ref={buttonRef}
           type="button"
           className={buttonClassName}
           aria-expanded={open}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, type JSX } from 'react'
+import { createElement, type ComponentProps, type JSX, type ReactElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ToolRow } from '../../src/renderer/src/components/aui/parts'
 import { ToolSteps } from '../../src/renderer/src/components/aui/ToolSteps'
@@ -54,6 +54,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+function Row(props: ComponentProps<typeof ToolRow>): ReactElement {
+  return createElement(StepFoldsContext, { value: useStepFolds() }, createElement(ToolRow, props))
+}
 
 it('folds consecutive tools between intact agent messages and leaves failures outside', () => {
   const message = (id: string): ChatItem => ({
@@ -282,7 +286,7 @@ it('resolves current names at render and opens the raw call details', async () =
     toolName: 'mcp__molylab__read_session',
     input: { id: 'target' }
   }
-  const view = render(createElement(ToolRow, { details, result: 'answer' }))
+  const view = render(createElement(Row, { stepIds: ['step'], details, result: 'answer' }))
   expect(view.container.textContent).toContain('Read session Orchestrator · molylab')
   expect(view.container.textContent).toContain('1m 20s')
   expect(view.container.querySelector('[title="mcp__molylab__read_session"]')).not.toBeNull()
@@ -299,7 +303,7 @@ it('resolves current names at render and opens the raw call details', async () =
   expect(view.container.querySelector('.tool-detail')?.textContent).not.toContain('target')
   expect(view.container.textContent).toContain('answer')
   useMoly.setState({ state: { ...state, sessions: [{ ...state.sessions[0], name: 'Renamed' }] } })
-  view.rerender(createElement(ToolRow, { details, result: 'answer' }))
+  view.rerender(createElement(Row, { stepIds: ['step'], details, result: 'answer' }))
   expect(view.container.textContent).toContain('Read session Renamed · molylab')
   expect(view.container.querySelector('.tool-detail')?.textContent).toContain(
     'SessionRenamed · molylab'
@@ -323,12 +327,13 @@ it.each(['```\ntimed out\n```', ''])(
       { ...failure, id: 'different', input: { page: 2 } }
     ])[0].content
     expect(content).toMatchObject([
-      { args: { count: 2, durationMs: 160000 } },
+      { args: { ids: [expect.any(String), expect.any(String)], durationMs: 160000 } },
       { args: { input: { page: 2 } } }
     ])
     const view = render(
-      createElement(ToolRow, {
-        details: { ...failure, count: 2, durationMs: 160000 },
+      createElement(Row, {
+        stepIds: ['step'],
+        details: { ...failure, ids: ['one', 'two'], durationMs: 160000 },
         result: output
       })
     )
@@ -342,7 +347,8 @@ it.each(['mcp__molylab__wait_for_session', 'Bash'])(
   'shows the interruption reason once on %s',
   (toolName) => {
     const view = render(
-      createElement(ToolRow, {
+      createElement(Row, {
+        stepIds: ['step'],
         details: {
           title: 'wait',
           toolName,
@@ -383,7 +389,8 @@ it('opens the last call of a folded failure group with its complete error', asyn
 
 it('shows encoded tool arguments as labelled fields and preserves structured results', async () => {
   const view = render(
-    createElement(ToolRow, {
+    createElement(Row, {
+      stepIds: ['step'],
       details: {
         ...step('lookup'),
         input: { arguments: JSON.stringify({ issue: 'ENG-722', include_comments: true }) }
@@ -462,7 +469,8 @@ it.each([
   [undefined, 'failed']
 ])('shows the full structured error text in the opened panel', async (result, expected) => {
   const view = render(
-    createElement(ToolRow, {
+    createElement(Row, {
+      stepIds: ['step'],
       details: { ...step('bad', 'failed'), toolName: 'mcp__chrome__take_screenshot' },
       result
     })
@@ -479,7 +487,8 @@ it.each(['mcp__molylab__moly_read', 'mcp.molylab.moly_run', 'molylab__moly_read'
   'shows script commands beneath the description and hides JavaScript for %s',
   async (toolName) => {
     const view = render(
-      createElement(ToolRow, {
+      createElement(Row, {
+        stepIds: ['step'],
         details: {
           title: 'Count open tickets',
           toolName,
