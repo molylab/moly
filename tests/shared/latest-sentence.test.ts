@@ -9,6 +9,17 @@ it('uses the latest plain statement without code or a closing offer', () => {
 })
 
 it.each([
+  ['Build passed. Want me to deploy?', 'Build passed.'],
+  ['Build passed. Want me to deploy？', 'Build passed.'],
+  ['构建成功。要部署吗？', '构建成功。'],
+  ['نجح البناء. هل تريد النشر؟', 'نجح البناء.'],
+  ['Want me to deploy？', 'Want me to deploy？'],
+  ['All checks passed. Ready to merge.', 'Ready to merge.']
+])('excludes trailing Unicode questions and keeps statements for %j', (reply, expected) => {
+  expect(latestSentence(reply)).toBe(expected)
+})
+
+it.each([
   ['All tests pass.\n\n| File | Tests |\n| --- | --- |\n| a.ts | 2 |', 'All tests pass.'],
   ['All tests pass.\n\n---', 'All tests pass.'],
   ['All tests pass.\n\n* * *\n', 'All tests pass.'],

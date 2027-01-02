@@ -31,7 +31,7 @@ export function latestSentence(reply: string): string {
   const sentences = [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(plain)]
     .map(({ segment }) => segment.trim())
     .filter(Boolean)
-  const statements = sentences.filter((sentence) => !sentence.endsWith('?'))
+  const statements = sentences.filter((sentence) => !/[?？؟]$/u.test(sentence))
   return statements.at(-1) ?? sentences.at(-1) ?? ''
 }
 
