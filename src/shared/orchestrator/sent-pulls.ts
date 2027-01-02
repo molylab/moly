@@ -79,8 +79,12 @@ const WORD_CHARS = String.raw`\p{L}\p{M}\p{N}_`
 
 // The text names the path, also at the end of an absolute one, and not as the start of a longer one.
 function names(text: string, path: string): boolean {
-  return new RegExp(
-    `(^|[^${WORD_CHARS}.-])${escapeRegExp(path)}(?![${WORD_CHARS}/-]|\\.[${WORD_CHARS}])`,
-    'u'
-  ).test(text)
+  // The plain search spares a long log the costly pattern for every file it never mentions.
+  return (
+    text.includes(path) &&
+    new RegExp(
+      `(^|[^${WORD_CHARS}.-])${escapeRegExp(path)}(?![${WORD_CHARS}/-]|\\.[${WORD_CHARS}])`,
+      'u'
+    ).test(text)
+  )
 }
