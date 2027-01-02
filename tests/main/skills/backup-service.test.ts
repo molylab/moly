@@ -46,18 +46,18 @@ it('records library imports, tags, presets, saved edits and automatic updates th
   expect(before.map((version) => version.count)).toEqual([1, 1, 1, 0])
   await service.api.placeSkill('alpha', 'base:claude', false)
   expect((await service.api.readSkillBackup()).versions).toHaveLength(4)
-  await writeSkill(join(root, 'claude/skills/alpha'), 'alpha', 'Test', 'saved edit\n')
-  await service.api.saveSkillEdits('alpha', 'base:claude')
-  expect((await service.api.readSkillBackup()).versions).toHaveLength(5)
   await writeSkill(source, 'alpha', 'Test', 'automatic update\n')
   await service.api.setSkillUpdateMode('auto')
   await service.api.checkSkillUpdates()
+  expect((await service.api.readSkillBackup()).versions).toHaveLength(5)
+  await writeSkill(join(root, 'claude/skills/alpha'), 'alpha', 'Test', 'saved edit\n')
+  await service.api.saveSkillEdits('alpha', 'base:claude')
   const after = (await service.api.readSkillBackup()).versions
   expect(after).toHaveLength(6)
   expect((await readLibraryIndex(paths.skillsLibrary())).skills.alpha.tags).toEqual(['review'])
   expect(after.map((version) => version.reason)).toEqual([
-    'Updated alpha automatically',
     'Edited alpha',
+    'Updated alpha automatically',
     'Preset Review saved',
     'Tagged review',
     'Added alpha',
@@ -170,6 +170,23 @@ it('completes a restore offline and records only the before and restored version
     'Backup enabled'
   ])
   expect((await readLibraryIndex(paths.skillsLibrary())).skills.alpha.tags).toEqual([])
+})
+
+it('still counts a changed skill as changed after a restore', async () => {
+  await service.api.configureSkillBackup(url)
+  const source = join(root, 'alpha')
+  await writeSkill(source, 'alpha', 'Test', 'original\n')
+  await service.api.addSkills({ kind: 'folder', location: source }, ['alpha'], ['base:claude'])
+  await writeSkill(join(root, 'claude/skills/alpha'), 'alpha', 'Test', 'saved edit\n')
+  await service.api.saveSkillEdits('alpha', 'base:claude')
+  const saved = (await service.api.readSkillBackup()).versions[0]
+  await service.api.restoreSkillBackup(saved.id)
+  await writeSkill(source, 'alpha', 'Test', 'new version\n')
+  await service.api.setSkillUpdateMode('auto')
+  expect(await service.api.checkSkillUpdates()).toMatchObject({
+    autoUpdated: [],
+    updates: [{ name: 'alpha', changed: true }]
+  })
 })
 
 it('reports the push failure for Back up now while retaining the local version', async () => {

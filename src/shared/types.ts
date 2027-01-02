@@ -2515,6 +2515,7 @@ export interface SkillUpdate {
   newVersion: string
   before: string
   after: string
+  changed: boolean
 }
 export interface SkillUpdatesSnapshot {
   mode: SkillUpdateMode

@@ -705,7 +705,8 @@ it('opens Updates from the rail or a library update badge and checks on demand',
         oldVersion: 'abc',
         newVersion: 'def',
         before: 'Old',
-        after: 'New'
+        after: 'New',
+        changed: false
       }
     ]
   }
@@ -742,7 +743,8 @@ it('filters library updates, counts them in badges and checks from the library h
         oldVersion: 'abc',
         newVersion: 'def',
         before: 'Old',
-        after: 'New'
+        after: 'New',
+        changed: false
       }
     ]
   }
@@ -803,7 +805,15 @@ it('reads updates once and refreshes placements from pushed events, then unsubsc
       snapshot: {
         ...updates,
         updates: [
-          { name: 'beta', kind: 'git', oldVersion: 'a', newVersion: 'b', before: '', after: '' }
+          {
+            name: 'beta',
+            kind: 'git',
+            oldVersion: 'a',
+            newVersion: 'b',
+            before: '',
+            after: '',
+            changed: false
+          }
         ]
       }
     })

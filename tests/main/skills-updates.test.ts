@@ -8,8 +8,10 @@ import { skillUpdates } from '../../src/main/skills/updates'
 import * as libraryIndex from '../../src/main/skills/library-index'
 import { writeLibraryIndex, readLibraryIndex } from '../../src/main/skills/library-index'
 import { hashSkillFolder } from '../../src/main/skills/content-hash'
+import { saveSkillEdits } from '../../src/main/skills/edited-copies'
 import { placeSkill } from '../../src/main/skills/placement'
 import { classifyPlacement } from '../../src/main/skills/placement-state'
+import type { GitSkillRunner } from '../../src/main/skills/sources/git'
 import { tempRoot, skillMarkdown } from '../fixtures/skills'
 
 afterEach(() => {
@@ -36,6 +38,7 @@ async function fixture(): Promise<{
       alpha: {
         source: { kind: 'folder', path: source },
         hash: await hashSkillFolder(source),
+        sourceHash: await hashSkillFolder(source),
         tags: [],
         addedAt: 'today'
       }
@@ -52,6 +55,30 @@ async function fixture(): Promise<{
   )
   return { root, library, source, targets, service }
 }
+async function useGitSource(library: string, subpath = ''): Promise<void> {
+  const index = await readLibraryIndex(library)
+  index.skills.alpha.source = {
+    kind: 'git',
+    url: 'https://example.test/repo',
+    ref: '',
+    subpath,
+    commit: 'a'.repeat(40)
+  }
+  await writeLibraryIndex(library, index)
+}
+
+function gitRunner(commit: string, clone: (repo: string) => Promise<void>): GitSkillRunner {
+  return async (args) => {
+    if (args[0] === 'ls-remote') return `${commit}\tHEAD\n`
+    if (!args.includes('clone')) return commit
+    const repo = args.at(-1)
+    if (!repo) throw new Error('Missing clone path')
+    await mkdir(repo, { recursive: true })
+    await clone(repo)
+    return ''
+  }
+}
+
 it('hashes folder sources, previews old/new SKILL.md, updates the library and all unedited copies in one step', async () => {
   const { library, source, targets, service } = await fixture()
   expect((await service.checkSkillUpdates()).updates).toEqual([])
@@ -127,9 +154,7 @@ it('checks git with ls-remote against the recorded commit using a fake runner an
     commit: 'a'.repeat(40)
   }
   await writeLibraryIndex(library, index)
-  const run = vi.fn<import('../../src/main/skills/sources/git').GitSkillRunner>(
-    async () => `${'a'.repeat(40)}\trefs/heads/main\n`
-  )
+  const run = vi.fn<GitSkillRunner>(async () => `${'a'.repeat(40)}\trefs/heads/main\n`)
   const service = skillUpdates(
     library,
     () => [],
@@ -156,32 +181,19 @@ it('checks git with ls-remote against the recorded commit using a fake runner an
 })
 it('previews and updates a git subfolder with a fake runner, records the new commit and removes clone folders', async () => {
   const { library, targets } = await fixture()
-  const index = await readLibraryIndex(library)
   const commit = 'b'.repeat(40)
-  index.skills.alpha.source = {
-    kind: 'git',
-    url: 'https://example.test/repo',
-    ref: '',
-    subpath: 'skills/alpha',
-    commit: 'a'.repeat(40)
-  }
-  await writeLibraryIndex(library, index)
+  await useGitSource(library, 'skills/alpha')
   const clones: string[] = []
-  const run = vi.fn(async (args: string[]) => {
-    if (args[0] === 'ls-remote') return `${commit}\tHEAD\n`
-    if (args.includes('clone')) {
-      const repo = args.at(-1)
-      if (!repo) throw new Error('Missing clone path')
+  const run = vi.fn(
+    gitRunner(commit, async (repo) => {
       clones.push(repo)
       await mkdir(join(repo, 'skills/alpha'), { recursive: true })
       await writeFile(
         join(repo, 'skills/alpha/SKILL.md'),
         skillMarkdown('alpha', 'Updated', 'New git instructions')
       )
-      return ''
-    }
-    return commit
-  })
+    })
+  )
   const service = skillUpdates(
     library,
     () => targets,
@@ -226,15 +238,7 @@ it('hashes only importable content so skipped files do not cause perpetual folde
 })
 it('stops scheduled git work on abort before changing the library', async () => {
   const { library } = await fixture()
-  const index = await readLibraryIndex(library)
-  index.skills.alpha.source = {
-    kind: 'git',
-    url: 'https://example.test/repo',
-    ref: '',
-    subpath: '',
-    commit: 'a'.repeat(40)
-  }
-  await writeLibraryIndex(library, index)
+  await useGitSource(library)
   const abort = new AbortController()
   const run = vi.fn(async () => {
     abort.abort()
@@ -282,27 +286,9 @@ it('never previews a git SKILL.md link outside the source checkout', async () =>
   const { root, library } = await fixture()
   const secret = join(root, 'outside.txt')
   await writeFile(secret, skillMarkdown('alpha', 'Private', 'private-content'))
-  const index = await readLibraryIndex(library)
-  index.skills.alpha.source = {
-    kind: 'git',
-    url: 'https://example.test/repo',
-    ref: '',
-    subpath: '',
-    commit: 'a'.repeat(40)
-  }
-  await writeLibraryIndex(library, index)
+  await useGitSource(library)
   const { symlink } = await import('node:fs/promises')
-  const run = async (args: string[]): Promise<string> => {
-    if (args[0] === 'ls-remote') return `${'b'.repeat(40)}\tHEAD\n`
-    if (args.includes('clone')) {
-      const repo = args.at(-1)
-      if (!repo) throw new Error('Missing clone path')
-      await mkdir(repo)
-      await symlink(secret, join(repo, 'SKILL.md'))
-      return ''
-    }
-    return 'b'.repeat(40)
-  }
+  const run = gitRunner('b'.repeat(40), (repo) => symlink(secret, join(repo, 'SKILL.md')))
   const result = await skillUpdates(
     library,
     () => [],
@@ -628,7 +614,8 @@ it('forgets removed skills across previews, errors, results and automatic update
       oldVersion: 'old',
       newVersion: 'new',
       before: 'before',
-      after: 'after'
+      after: 'after',
+      changed: false
     })
     snapshot.errors.push({ name, message: 'unavailable' })
     snapshot.results[name] = { updated: 0, edited: ['edited'], failed: [] }
@@ -694,3 +681,183 @@ it('does not attach private git failures as error causes', async () => {
     }
   }
 })
+
+// Replaced project copies land in the same trash folder; only they carry a stamp.
+async function trashed(root: string): Promise<string[]> {
+  const trash = join(root, '.molylab-trash')
+  const folders: string[] = []
+  for (const slot of await readdir(trash).catch(() => [])) {
+    const folder = join(trash, slot, 'alpha')
+    if (!(await readdir(folder)).includes(contentHash.STAMP_FILE)) folders.push(folder)
+  }
+  return folders
+}
+
+async function changeLibrary(library: string): Promise<string> {
+  const text = skillMarkdown('alpha', 'First', 'My instructions')
+  await writeFile(join(library, 'alpha/SKILL.md'), text)
+  await writeFile(join(library, 'alpha/mine.txt'), 'mine')
+  return text
+}
+
+it.each(['notify', 'auto'] as const)(
+  'keeps a skill changed in the library when a new version comes in %s mode',
+  async (mode) => {
+    const { root, library, source, service } = await fixture()
+    await service.setSkillUpdateMode(mode)
+    const mine = await changeLibrary(library)
+    await writeFile(join(source, 'extra'), 'new')
+    expect(await service.checkSkillUpdates()).toMatchObject({
+      errors: [],
+      autoUpdated: [],
+      updates: [{ name: 'alpha', changed: true }]
+    })
+    expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
+    expect(await readFile(join(library, 'alpha/mine.txt'), 'utf8')).toBe('mine')
+    expect(await trashed(root)).toEqual([])
+  }
+)
+
+it('moves a changed skill to the trash folder when its update is asked for', async () => {
+  const { root, library, source, service } = await fixture()
+  const mine = await changeLibrary(library)
+  await writeFile(join(source, 'extra'), 'new')
+  await service.checkSkillUpdates()
+  await service.updateSkill('alpha')
+  const [old, ...others] = await trashed(root)
+  expect(others).toEqual([])
+  expect(await readFile(join(old, 'SKILL.md'), 'utf8')).toBe(mine)
+  expect(await readFile(join(old, 'mine.txt'), 'utf8')).toBe('mine')
+  expect(await readdir(join(library, 'alpha'))).toEqual(['SKILL.md', 'extra'])
+  const hash = await hashSkillFolder(source)
+  expect((await readLibraryIndex(library)).skills.alpha).toMatchObject({ hash, sourceHash: hash })
+})
+
+it('refreshes project copies without taking the version that waits for a changed skill', async () => {
+  const { root, library, source, targets, service } = await fixture()
+  const mine = await changeLibrary(library)
+  await writeFile(join(source, 'extra'), 'new')
+  await service.checkSkillUpdates()
+  expect(await service.refreshSkill('alpha')).toMatchObject({ updated: 2, failed: [] })
+  for (const dir of [library, targets[0], targets[2]])
+    expect(await readFile(join(dir, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
+  expect((await service.readSkillUpdates()).updates).toMatchObject([
+    { name: 'alpha', changed: true }
+  ])
+  expect(await trashed(root)).toEqual([])
+  await rm(targets[2], { recursive: true })
+  expect((await service.refreshSkill('alpha')).failed).toMatchObject([
+    { path: join(targets[2], 'alpha') }
+  ])
+})
+
+it('puts a changed skill back from the trash folder when the update fails', async () => {
+  const { root, library, source, service } = await fixture()
+  const mine = await changeLibrary(library)
+  await writeFile(join(source, 'extra'), 'new')
+  await service.checkSkillUpdates()
+  vi.spyOn(libraryIndex, 'writeLibraryIndex').mockRejectedValueOnce(new Error('write blocked'))
+  await expect(service.updateSkill('alpha')).rejects.toThrow('write blocked')
+  expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
+  expect(await readFile(join(library, 'alpha/mine.txt'), 'utf8')).toBe('mine')
+  expect(await trashed(root)).toEqual([])
+})
+
+it('leaves a skill alone that is changed while its automatic update is being prepared', async () => {
+  const { root, library, source, service } = await fixture()
+  await service.setSkillUpdateMode('auto')
+  await writeFile(join(source, 'extra'), 'new')
+  const hashFolder = contentHash.hashSkillFolder
+  vi.spyOn(contentHash, 'hashSkillFolder').mockImplementation(async (folder) => {
+    if (folder.startsWith(join(library, '.update-'))) await changeLibrary(library)
+    return hashFolder(folder)
+  })
+  expect(await service.checkSkillUpdates()).toMatchObject({
+    errors: [],
+    autoUpdated: [],
+    updates: [{ name: 'alpha', changed: true }]
+  })
+  expect(await readFile(join(library, 'alpha/mine.txt'), 'utf8')).toBe('mine')
+  expect(await trashed(root)).toEqual([])
+  expect((await readdir(library)).filter((name) => name.startsWith('.update-'))).toEqual([])
+})
+
+it('offers a copy saved as the library version only once its source has a new version', async () => {
+  const { library, source, targets, service } = await fixture()
+  await service.setSkillUpdateMode('auto')
+  const saved = skillMarkdown('alpha', 'First', 'Saved from a project')
+  await writeFile(join(targets[1], 'alpha/SKILL.md'), saved)
+  await saveSkillEdits(library, 'alpha', targets[1], targets)
+  expect(await service.checkSkillUpdates()).toMatchObject({ errors: [], updates: [] })
+  await writeFile(join(source, 'extra'), 'new')
+  expect(await service.checkSkillUpdates()).toMatchObject({
+    autoUpdated: [],
+    updates: [{ name: 'alpha', changed: true }]
+  })
+  for (const dir of [library, ...targets])
+    expect(await readFile(join(dir, 'alpha/SKILL.md'), 'utf8')).toBe(saved)
+})
+
+it('updates an unchanged skill at once without filling the trash folder', async () => {
+  const { root, library, source, service } = await fixture()
+  await service.setSkillUpdateMode('auto')
+  await writeFile(join(source, 'extra'), 'new')
+  expect(await service.checkSkillUpdates()).toMatchObject({ autoUpdated: ['alpha'], updates: [] })
+  expect(await readFile(join(library, 'alpha/extra'), 'utf8')).toBe('new')
+  expect(await trashed(root)).toEqual([])
+})
+
+it('keeps the replaced folder when the library never recorded what the source gave', async () => {
+  const { root, library, source, service } = await fixture()
+  const index = await readLibraryIndex(library)
+  delete index.skills.alpha.sourceHash
+  await writeLibraryIndex(library, index)
+  await writeFile(join(source, 'extra'), 'new')
+  await service.checkSkillUpdates()
+  await service.updateSkill('alpha')
+  const [old, ...others] = await trashed(root)
+  expect(others).toEqual([])
+  expect(await readFile(join(old, 'SKILL.md'), 'utf8')).toContain('Old instructions')
+})
+
+it.each([
+  ['the same files', 'Old instructions', []],
+  ['new files', 'New instructions', [{ name: 'alpha', changed: true }]]
+])(
+  'offers a changed git skill a commit only when it changes the skill (%s)',
+  async (_, body, expected) => {
+    const { library } = await fixture()
+    await useGitSource(library)
+    await changeLibrary(library)
+    const service = skillUpdates(
+      library,
+      () => [],
+      async () => ({}),
+      () => {},
+      gitRunner('b'.repeat(40), (repo) =>
+        writeFile(join(repo, 'SKILL.md'), skillMarkdown('alpha', 'First', body))
+      )
+    )
+    const checked = await service.checkSkillUpdates()
+    expect(checked.errors).toEqual([])
+    expect(checked.updates).toMatchObject(expected)
+    expect(checked.updates).toHaveLength(expected.length)
+  }
+)
+
+it.each(['previous', 'next'] as const)(
+  'knows after recovering the %s folder whether the skill is changed',
+  async (version) => {
+    const { library, source, service } = await fixture()
+    await changeLibrary(library)
+    const stage = join(library, '.update-interrupted')
+    await mkdir(stage)
+    await writeFile(join(stage, 'skill-name'), 'alpha')
+    await rename(join(library, 'alpha'), join(stage, version))
+    await writeFile(join(source, 'extra'), 'new')
+    expect(await service.checkSkillUpdates()).toMatchObject({
+      errors: [],
+      updates: [{ name: 'alpha', changed: version === 'previous' }]
+    })
+  }
+)

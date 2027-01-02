@@ -43,7 +43,7 @@ import {
   targetsIn,
   targetsReadIn
 } from './targets'
-import { placeSkill, removeSkill, refreshSkill, cleanSkillStaging } from './placement'
+import { placeSkill, removeSkill, cleanSkillStaging } from './placement'
 import { moveLegacyCodexCopies } from './codex-legacy'
 import { addSkills, inspectSkillSource, skillImportFailure } from './import-skills'
 
@@ -371,17 +371,7 @@ export function placementService(
         }
         return result
       }),
-    refreshSkill: (name: string) =>
-      serial(async () => {
-        const result = await refreshSkill(
-          paths.skillsLibrary(),
-          name,
-          targets().map((target) => target.skillsDir)
-        )
-        if (!result.failed.length) updates.forget([name])
-        if (result.updated) await appendSkillActivity(paths.skillsLibrary(), name, 'updated')
-        return result
-      })
+    refreshSkill: (name) => serial(() => updates.refreshSkill(name))
   }
   return {
     api,

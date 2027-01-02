@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { AlertTriangle, Check, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Check, Pencil, RefreshCw } from 'lucide-react'
 import {
   SKILL_UPDATE_MODES,
   SKILL_CHECK_INTERVAL_MS,
@@ -49,6 +49,9 @@ export function UpdatesView({
   }
   function update(name: string): Promise<void> {
     return act(async () => setLastUpdate({ name, result: await window.moly.updateSkill(name) }))
+  }
+  function retry(name: string): Promise<void> {
+    return act(async () => setLastUpdate({ name, result: await window.moly.refreshSkill(name) }))
   }
   const placements = data.scopes.flatMap((scope) =>
     scope.targets.flatMap((target) =>
@@ -186,6 +189,12 @@ export function UpdatesView({
                           <b>{item.name}</b>
                           {kind === 'folder' && (
                             <p className="truncate">{t('skills.folderChangedHint')}</p>
+                          )}
+                          {item.changed && (
+                            <p className="flex items-center gap-1.5">
+                              <Pencil size={12} className="shrink-0" aria-hidden="true" />
+                              {t('skills.libraryChangedHint')}
+                            </p>
                           )}
                         </div>
                         <code className="text-xs text-muted truncate">
@@ -330,7 +339,7 @@ export function UpdatesView({
                       action: t('skills.retry'),
                       name: `${name} · ${item.path}`
                     })}
-                    onClick={() => void update(name)}
+                    onClick={() => void retry(name)}
                   >
                     {t('skills.retry')}
                   </button>
@@ -365,7 +374,7 @@ export function UpdatesView({
                       scope: item.scope,
                       vendor: t(`vendor.${item.target.vendor}`)
                     })}
-                    onClick={() => void update(item.name)}
+                    onClick={() => void retry(item.name)}
                   >
                     {t('skills.retry')}
                   </button>

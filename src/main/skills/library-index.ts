@@ -16,9 +16,15 @@ import { atPath, unlessCode } from '../errno'
 export interface LibraryEntry {
   source: SkillSource
   hash: string
+  // What the source gave last; absent in libraries written before it was recorded.
+  sourceHash?: string
   tags: string[]
   addedAt: string
   placements?: string[]
+}
+
+export function lastGiven(entry: LibraryEntry): string {
+  return entry.sourceHash ?? entry.hash
 }
 
 export interface LibraryIndex {
@@ -47,6 +53,7 @@ const sourceSchema: z.ZodType<SkillSource> = z.discriminatedUnion('kind', [
 const entrySchema = z.object({
   source: sourceSchema,
   hash: z.string(),
+  sourceHash: z.string().optional(),
   tags: z.array(z.string()),
   placements: z.array(z.string()).optional(),
   addedAt: z.string()

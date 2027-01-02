@@ -215,7 +215,13 @@ export function libraryBackup(
     const skills = Object.fromEntries(
       Object.entries(index.skills).map(([name, entry]) => [
         name,
-        { source: entry.source, hash: entry.hash, tags: entry.tags, addedAt: entry.addedAt }
+        {
+          source: entry.source,
+          hash: entry.hash,
+          sourceHash: entry.sourceHash,
+          tags: entry.tags,
+          addedAt: entry.addedAt
+        }
       ])
     )
     for (const name of Object.keys(skills)) {

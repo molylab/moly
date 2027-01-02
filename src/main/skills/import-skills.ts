@@ -219,6 +219,7 @@ export async function addSkills(
                   ? importedSource(approved?.source ?? source, folder, skill.folder)
                   : { kind: 'adopted', path: adoptedFrom },
               hash,
+              sourceHash: hash,
               tags: [],
               placements: targets,
               addedAt: new Date().toISOString()

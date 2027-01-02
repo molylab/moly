@@ -24,7 +24,8 @@ const updates: SkillUpdatesSnapshot = {
       oldVersion: 'abc1234',
       newVersion: 'def5678',
       before: 'Old instructions',
-      after: 'New instructions'
+      after: 'New instructions',
+      changed: false
     },
     {
       name: 'local-skill',
@@ -32,7 +33,8 @@ const updates: SkillUpdatesSnapshot = {
       oldVersion: 'oldhash',
       newVersion: 'newhash',
       before: 'Old local',
-      after: 'New local'
+      after: 'New local',
+      changed: false
     }
   ]
 }
@@ -71,9 +73,11 @@ const data: SkillsSnapshot = {
 }
 it('shows versions, a SKILL.md diff, re-import, edited decisions and failed-placement Retry', async () => {
   const update = vi.fn(async () => ({ updated: 1, edited: [], failed: [] })),
+    retry = vi.fn(async () => ({ updated: 1, edited: [], failed: [] })),
     refresh = vi.fn()
   mockMoly({
     updateSkill: update,
+    refreshSkill: retry,
     readSkillEdits: async () => [
       { path: 'SKILL.md', before: 'old', after: 'edited', beforeMode: false, afterMode: false }
     ]
@@ -93,8 +97,26 @@ it('shows versions, a SKILL.md diff, re-import, edited decisions and failed-plac
   expect(container.querySelector('dialog')?.textContent).toContain('Base')
   await click(button(container, 'Keep the edit'))
   await click(button(container, 'Retry · local-skill · Base · Claude'))
-  expect(update).toHaveBeenLastCalledWith('local-skill')
+  expect(retry).toHaveBeenCalledWith('local-skill')
+  expect(update).toHaveBeenCalledTimes(2)
   expect(refresh).toHaveBeenCalledTimes(3)
+})
+it('says in words and with an icon which skill was changed in the library', () => {
+  const [git, local] = updates.updates
+  const { container } = render(
+    createElement(UpdatesView, {
+      data,
+      updates: { ...updates, updates: [{ ...git, changed: true }, local] },
+      refresh: vi.fn()
+    })
+  )
+  const notes = [...container.querySelectorAll('.skills-update-row p')].filter((note) =>
+    note.textContent?.includes('You changed')
+  )
+  expect(notes).toHaveLength(1)
+  expect(notes[0].textContent).toBe('You changed this skill in your library')
+  expect(notes[0].querySelector('svg')).not.toBeNull()
+  expect(notes[0].closest('.skills-update-row')?.textContent).toContain('git-skill')
 })
 it('checks on demand, saves each mode and warns about automatic instructions', async () => {
   const check = vi.fn(async () => updates),
@@ -120,7 +142,9 @@ it('checks on demand, saves each mode and warns about automatic instructions', a
     })
   )
   expect(container.textContent).toContain('New versions change what agents are told to do.')
-  expect(container.textContent).toContain('Edited copies are never touched.')
+  expect(container.textContent).toContain(
+    'Automatic updates never touch edited copies or skills you changed in the library.'
+  )
 })
 it('keeps check errors visible and prevents duplicate actions while busy', async () => {
   const check = Promise.withResolvers<SkillUpdatesSnapshot>()

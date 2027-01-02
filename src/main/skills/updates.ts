@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type {
   SkillSource,
   SkillActivityActor,
+  SkillUpdate,
   SkillUpdatesSnapshot,
   SkillRefreshResult,
   MolyApi
@@ -16,14 +17,16 @@ import { cpTree } from '../config/fs-safe'
 import { SKIPPED_DIRS } from '../config/readers/skills'
 import { appendSkillActivity } from './activity'
 import {
+  lastGiven,
   libraryEntry,
   libraryFolder,
   readLibraryIndex,
   writeLibraryIndex,
-  recordSkillPlacement
+  recordSkillPlacement,
+  type LibraryEntry
 } from './library-index'
 import { hashSkillFolder } from './content-hash'
-import { refreshSkill, validateSkillName } from './placement'
+import { refreshSkill, trash, untrash, validateSkillName } from './placement'
 import { removeTree, withTempDir, writableFolders } from './tree'
 import { unlessCode } from '../errno'
 import { classifyPlacement, placementPath, SKILL_NAME_PATTERN } from './placement-state'
@@ -47,6 +50,10 @@ function hasUpdateSource(
   return source.kind === 'git' || source.kind === 'folder'
 }
 
+function isChanged(entry: LibraryEntry, current: string, offered: string): boolean {
+  return current !== lastGiven(entry) && current !== offered
+}
+
 async function markdown(folder: string): Promise<string> {
   const read = await readSkillMeta(folder)
   if (!read.ok) throw new Error(read.error)
@@ -63,7 +70,7 @@ export function skillUpdates(
   onLibraryChange?: (name: string, actor: SkillActivityActor) => Promise<void>
 ): Pick<
   MolyApi,
-  'readSkillUpdates' | 'checkSkillUpdates' | 'updateSkill' | 'setSkillUpdateMode'
+  'readSkillUpdates' | 'checkSkillUpdates' | 'updateSkill' | 'refreshSkill' | 'setSkillUpdateMode'
 > & {
   forget(names: readonly string[]): void
   forgetRemoved(names: readonly string[]): void
@@ -125,7 +132,11 @@ export function skillUpdates(
         const info = await unlessCode('ENOENT', null, lstat(folder))
         if (!info?.isDirectory()) continue
         if ((await unlessCode('ENOENT', null, lstat(destination))) === null) {
-          index.skills[name].hash = await hashSkillFolder(folder)
+          const entry = index.skills[name]
+          const hash = await hashSkillFolder(folder)
+          if (version === 'next') entry.sourceHash = hash
+          else if (hash !== entry.hash) entry.sourceHash ??= entry.hash
+          entry.hash = hash
           await writeLibraryIndex(library, index)
           await rename(folder, destination)
         } else if (
@@ -145,6 +156,39 @@ export function skillUpdates(
     snapshot.mode = (await readLibraryIndex(library)).updateMode ?? 'notify'
     return snapshot
   }
+  async function refreshCopies(name: string, entry: LibraryEntry): Promise<SkillRefreshResult> {
+    const dirs = targets()
+    const result = await refreshSkill(library, name, dirs)
+    for (const dir of entry.placements ?? []) {
+      if (!dirs.includes(dir)) continue
+      let path = join(dir, name)
+      try {
+        path = await placementPath(dir, name)
+        if (result.failed.some((item) => item.path === path || item.path === dir)) continue
+        if ((await unlessCode('ENOENT', null, lstat(path))) === null) {
+          if ((await unlessCode('ENOENT', null, lstat(dir))) === null)
+            result.failed.push({ path, message: t('skills.placementMissing', { path }) })
+          else await recordSkillPlacement(library, name, dir, false)
+        }
+      } catch (error) {
+        result.failed.push({ path, message: messageOf(error) })
+      }
+    }
+    snapshot.results[name] = result
+    return result
+  }
+  async function refresh(name: string): Promise<SkillRefreshResult> {
+    try {
+      validateSkillName(name)
+      await recoverUpdates()
+      const result = await refreshCopies(name, libraryEntry(await readLibraryIndex(library), name))
+      if (!result.failed.length) delete snapshot.results[name]
+      if (result.updated) await appendSkillActivity(library, name, 'updated')
+      return result
+    } finally {
+      onChange(snapshot)
+    }
+  }
   async function update(
     name: string,
     who: SkillActivityActor = 'user'
@@ -156,12 +200,11 @@ export function skillUpdates(
       const index = await readLibraryIndex(library)
       const entry = libraryEntry(index, name)
       if (pending && hasUpdateSource(entry.source)) {
-        await libraryFolder(library, name)
-        await withSource(entry.source, async (folder, source) => {
+        const home = await libraryFolder(library, name)
+        const replaced = await withSource(entry.source, async (folder, source) => {
           await mkdir(library, { recursive: true })
           const stage = await mkdtemp(join(library, '.update-'))
           const next = join(stage, 'next')
-          const previous = join(stage, 'previous')
           let preserveStage = false
           try {
             await writeAtomically(join(stage, UPDATE_RECORD_FILE), name)
@@ -173,16 +216,23 @@ export function skillUpdates(
             const hash = await hashSkillFolder(next)
             if ((source.kind === 'git' ? source.commit : hash) !== pending.newVersion)
               throw new Error(t('skills.updateSourceChanged'))
+            const changed = isChanged(entry, await hashSkillFolder(home), hash)
+            if (changed && who === 'auto-update') {
+              pending.changed = true
+              return false
+            }
             signal?.throwIfAborted()
-            await rename(join(library, name), previous)
+            const keep = changed || entry.sourceHash === undefined
+            const previous = keep ? await trash(home, library) : join(stage, 'previous')
+            if (!keep) await rename(home, previous)
             try {
-              await rename(next, join(library, name))
-              index.skills[name] = { ...entry, hash, source }
+              await rename(next, home)
+              index.skills[name] = { ...entry, hash, sourceHash: hash, source }
               await writeLibraryIndex(library, index)
             } catch (error) {
               try {
-                await removeTree(join(library, name))
-                await rename(previous, join(library, name))
+                await removeTree(home)
+                await (keep ? untrash(previous, home) : rename(previous, home))
               } catch (restoreError) {
                 preserveStage = true
                 throw new Error(
@@ -195,30 +245,15 @@ export function skillUpdates(
               }
               throw error
             }
+            return true
           } finally {
             if (!preserveStage) await removeTree(stage)
           }
         })
+        if (!replaced) return { updated: 0, edited: [], failed: [] }
         snapshot.updates = snapshot.updates.filter((item) => item.name !== name)
       }
-      const dirs = targets()
-      const result = await refreshSkill(library, name, dirs)
-      for (const dir of entry.placements ?? []) {
-        if (!dirs.includes(dir)) continue
-        let path = join(dir, name)
-        try {
-          path = await placementPath(dir, name)
-          if (result.failed.some((item) => item.path === path || item.path === dir)) continue
-          if ((await unlessCode('ENOENT', null, lstat(path))) === null) {
-            if ((await unlessCode('ENOENT', null, lstat(dir))) === null)
-              result.failed.push({ path, message: t('skills.placementMissing', { path }) })
-            else await recordSkillPlacement(library, name, dir, false)
-          }
-        } catch (error) {
-          result.failed.push({ path, message: messageOf(error) })
-        }
-      }
-      snapshot.results[name] = result
+      const result = await refreshCopies(name, entry)
       const sourced = pending && hasUpdateSource(entry.source)
       if (sourced) await onLibraryChange?.(name, who)
       if (sourced || result.updated) await appendSkillActivity(library, name, 'updated', who)
@@ -255,6 +290,7 @@ export function skillUpdates(
       return snapshot
     },
     updateSkill: update,
+    refreshSkill: refresh,
     checkSkillUpdates: async () => {
       snapshot.checking = true
       snapshot.results = {}
@@ -266,7 +302,7 @@ export function skillUpdates(
         await recoverUpdates()
         const index = await readLibraryIndex(library)
         snapshot.mode = index.updateMode ?? 'notify'
-        let changed = false
+        let placementsChanged = false
         const dirs = targets()
         for (const [name, entry] of Object.entries(index.skills)) {
           validateSkillName(name)
@@ -283,15 +319,16 @@ export function skillUpdates(
           const placements = [...known].sort()
           if (JSON.stringify(placements) !== JSON.stringify(entry.placements ?? [])) {
             entry.placements = placements
-            changed = true
+            placementsChanged = true
           }
         }
-        if (changed) await writeLibraryIndex(library, index)
+        if (placementsChanged) await writeLibraryIndex(library, index)
         for (const [name, entry] of Object.entries(index.skills)) {
           try {
             signal?.throwIfAborted()
             if (!hasUpdateSource(entry.source)) continue
             const source = entry.source
+            const given = lastGiven(entry)
             let version: string
             if (source.kind === 'git') {
               parseSkillGitUrl(source.url)
@@ -324,26 +361,31 @@ export function skillUpdates(
               if (version === source.commit) continue
             } else {
               version = await withSource(source, (folder) => hashSkillFolder(folder))
-              if (version === entry.hash) continue
+              if (version === given) continue
             }
-            const before = await markdown(join(library, name))
-            const after = await withSource(source, async (folder, fresh) => {
+            const home = join(library, name)
+            const before = await markdown(home)
+            const offered = await withSource(source, async (folder, fresh) => {
               if (fresh.kind === 'git' && fresh.commit !== version)
                 throw new Error(t('skills.updateSourceChanged'))
-              return markdown(folder)
+              return { after: await markdown(folder), hash: await hashSkillFolder(folder) }
             })
-            snapshot.updates.push({
+            const changed = isChanged(entry, await hashSkillFolder(home), offered.hash)
+            if (changed && offered.hash === given) continue
+            const item: SkillUpdate = {
               name,
               kind: source.kind,
-              oldVersion: source.kind === 'git' ? source.commit : entry.hash,
+              oldVersion: source.kind === 'git' ? source.commit : given,
               newVersion: version,
               before,
-              after
-            })
+              after: offered.after,
+              changed
+            }
+            snapshot.updates.push(item)
             signal?.throwIfAborted()
-            if (snapshot.mode === 'auto') {
+            if (snapshot.mode === 'auto' && !changed) {
               await update(name, 'auto-update')
-              snapshot.autoUpdated.push(name)
+              if (!snapshot.updates.includes(item)) snapshot.autoUpdated.push(name)
             }
           } catch (error) {
             snapshot.errors.push({ name, message: messageOf(error) })

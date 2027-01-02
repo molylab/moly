@@ -15,6 +15,7 @@ import { classifyPlacement, placementPath, stampContent } from './placement-stat
 import { validateSkillName, refreshSkill, trash, untrash, rollbackFailed } from './placement'
 import { removeTree, withTempDir, writableFolders } from './tree'
 import {
+  lastGiven,
   libraryEntry,
   libraryFolder,
   readLibraryIndex,
@@ -154,7 +155,7 @@ export async function saveSkillEdits(
     const backup = await trash(destination, library)
     try {
       await atPath(destination, rename(copy, destination))
-      index.skills[name] = { ...entry, hash }
+      index.skills[name] = { ...entry, hash, sourceHash: lastGiven(entry) }
       await writeLibraryIndex(library, index)
     } catch (error) {
       try {
