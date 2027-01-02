@@ -36,7 +36,15 @@ describe('commands that change nothing', () => {
     'git branch --sort -committerdate',
     'git branch --',
     'git reflog',
-    'git reflog show'
+    'git reflog show',
+    'git stash list',
+    'git diff --output-indicator-new=+',
+    'git diff -- --output=a.diff',
+    'git -c color.ui=never diff',
+    'git -c core.quotePath=false status',
+    'git -c core.pager=cat log',
+    'git -c core.fsmonitor=0 status',
+    'git -c pager.log=off log'
   ])('%s looks at the history', (command) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'safe', kind: 'history' })
   })
@@ -101,7 +109,13 @@ describe('commands that change this worktree', () => {
     'git switch -cfeature',
     'git tag -a v1.0.0 -m "-d is gone"',
     'git tag -a v1.0.0 --message "- fixed the login"',
-    'git stash'
+    'git stash',
+    'git diff --output=src/a.ts',
+    'git diff --output src/a.ts',
+    'git stash show -p --output=a.diff',
+    `git show --output=${WORKTREE}/a.diff`,
+    'git -c user.name=Ada commit -m "Board cards"',
+    'git -c core.hooksPath=/dev/null commit -m "Board cards"'
   ])('%s', (command) => {
     expect(level(command)).toBe('local')
   })
@@ -134,6 +148,10 @@ describe('commands that reach outside this worktree', () => {
     ['git restore -SW src/a.ts', ['deletes']],
     ['git restore -sRELEASE-2 src/a.ts', ['deletes']],
     ['git push --force origin feat/checkout', ['publishes']],
+    ['git -c core.sshCommand=./x.sh fetch', ['network']],
+    ['git -c diff.external=./x.sh clean -fdx', ['deletes']],
+    ['git diff --output=/tmp/a.diff', ['elsewhere']],
+    ['git diff --output ../a.diff', ['elsewhere']],
     ['npm publish', ['publishes']],
     ['gh pr create --fill', ['publishes']],
     ['curl -s https://example.com', ['network']],
@@ -256,6 +274,17 @@ describe('commands Moly cannot read', () => {
     "sed 's/x/y/w out.txt' f",
     "sed '1e date' f",
     'rg --pre=./x.sh secret',
+    'git -c diff.external=./x.sh diff',
+    'git -c DIFF.External=./x.sh diff',
+    'git -C src -c diff.external=./x.sh -c color.ui=never diff',
+    'git -c diff.external=./x.sh diff --output=a.diff',
+    'git -c diff.word.textconv=./x.sh log -p',
+    'git -c core.pager=./x.sh log',
+    'git -c pager.log=./x.sh log',
+    'git -c core.fsmonitor=./x.sh status',
+    `git -c include.path=${WORKTREE}/x.gitconfig diff`,
+    'git -c filter.lfs.clean=./x.sh add -A',
+    'git -c core.hooksPath=./hooks commit -m "Board cards"',
     'npm run build-and-publish',
     'npm run prefix-deploy',
     'npm run test-and-deploy'

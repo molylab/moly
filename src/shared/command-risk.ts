@@ -35,6 +35,11 @@ const GIT_LOCAL = setOf(
   'add commit checkout switch restore merge rebase cherry-pick revert mv stash tag branch reset'
 )
 const GIT_NETWORK = setOf('fetch pull clone ls-remote submodule')
+// The last part of a setting's name when its value is a program git runs, or a path that can name one.
+const GIT_PROGRAM_SETTINGS = setOf(
+  'askpass clean cmd command defaultkeycommand difffilter driver editor external fsmonitor gitproxy helper hookspath pager path process program smudge sshcommand textconv uploadpack'
+)
+const INERT_SETTING_VALUE = /^(?:true|yes|on|1|false|no|off|0|cat|:|\/dev\/null)?$/i
 const PACKAGE_MANAGERS = setOf('npm pnpm yarn bun')
 const PACKAGE_NETWORK = setOf(
   'install i ci add update up upgrade remove rm uninstall audit outdated view info'
@@ -365,22 +370,37 @@ function gitDiscards(sub: string, options: string[]): boolean {
   }
 }
 
+function gitSettingRunsProgram(setting: string): boolean {
+  const [name] = setting.toLowerCase().split('=', 1)
+  const parts = name.split('.')
+  return (
+    (parts[0] === 'pager' || GIT_PROGRAM_SETTINGS.has(parts[parts.length - 1])) &&
+    !INERT_SETTING_VALUE.test(setting.slice(name.length + 1))
+  )
+}
+
 function gitRisk(args: string[]): Risk {
   const rest = [...args]
-  while (rest[0]?.startsWith('-')) rest.splice(0, rest[0] === '-C' || rest[0] === '-c' ? 2 : 1)
+  let runsProgram = false
+  while (rest[0]?.startsWith('-')) {
+    const [flag, value = ''] = rest.splice(0, rest[0] === '-C' || rest[0] === '-c' ? 2 : 1)
+    if (flag === '-c' && gitSettingRunsProgram(value)) runsProgram = true
+  }
   const [sub, ...options] = rest
   if (sub === undefined) return UNKNOWN
   if (sub === 'push') return outside('publishes')
   if (gitDiscards(sub, options)) return outside('deletes')
   if (GIT_NETWORK.has(sub)) return outside('network')
-  if (GIT_HISTORY.has(sub)) return safe('history')
+  if (runsProgram) return UNKNOWN
+  const words = gitWords(sub, options)
+  const history = words.some((word) => /^--output(?:=|$)/.test(word)) ? LOCAL : safe('history')
+  if (GIT_HISTORY.has(sub)) return history
   const end = options.indexOf('--')
   // A name after `--` is still a name to create.
   const listing =
-    gitWords(sub, options).every((word) => /^-(?![dDmMu]$)/.test(word)) &&
-    (end === -1 || end === options.length - 1)
+    words.every((word) => /^-(?![dDmMu]$)/.test(word)) && (end === -1 || end === options.length - 1)
   if ((sub === 'branch' || sub === 'tag' || sub === 'remote') && listing) return safe('history')
-  if (sub === 'stash' && (options[0] === 'list' || options[0] === 'show')) return safe('history')
+  if (sub === 'stash' && (options[0] === 'list' || options[0] === 'show')) return history
   return GIT_LOCAL.has(sub) ? LOCAL : UNKNOWN
 }
 
