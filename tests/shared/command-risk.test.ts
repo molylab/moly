@@ -83,7 +83,8 @@ describe('commands that change nothing', () => {
     'rg --files src',
     "rg --files --glob '/src/**' src",
     'grep --files /api/ src',
-    'sort notes.txt'
+    'sort notes.txt',
+    `printf '100%% done %s\\n' "step[$i]"`
   ])('%s only reads', (command) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'safe', kind: 'reads' })
   })
@@ -327,7 +328,19 @@ describe('commands Moly cannot read', () => {
     'NODE_OPTIONS=--experimental_loader=./x.mjs npx vitest',
     'NODE_OPTIONS=$O npm test',
     'NODE_OPTIONS="${NODE_OPTIONS:---require ./x.cjs}" npm test',
-    'env PATH=$PWD/bin:$PATH echo hi'
+    'env PATH=$PWD/bin:$PATH echo hi',
+    "X['a[$(rm -rf src)]']=1 npm test",
+    'X[Y]=1',
+    '((X=Y))',
+    "export 'a[$(rm -rf src)]=1'",
+    "printf -v 'a[$(rm -rf src)]' x",
+    `Y='a[$(rm -rf src)]'; echo "v \${X[Y]}"`,
+    `Y='$(rm -rf src)'; export "a[b[c[0]]+$Y]=1"`,
+    `Y='$(rm -rf src)'; printf -v "a[$Y]" x`,
+    `Y='$(rm -rf src)'; test -v "path[$Y]"`,
+    `Y='$(rm -rf src)'; test -t "1+path[$Y]"`,
+    `Y='$(rm -rf src)'; printf '%d' "1+path[$Y]"`,
+    `Y='$(rm -rf src)'; export -i "X=path[$Y]"`
   ])('%j is unknown', (command) => {
     expect(level(command)).toBe('unknown')
   })

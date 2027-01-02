@@ -54,7 +54,18 @@ const ENV_ASSIGNMENT = /^([^-=][^=]*)=(.*)$/s
 // A subscript with spaces reaches over several words.
 const SUBSCRIPT_OPENS = /^\(*[A-Za-z_]\w*\[/
 const SUBSCRIPT_CLOSES = /\]\+?=/
-// They start no other program, so no variable changes what they do.
+// `((`, or a subscript that is not a plain number: arithmetic, which can run what a variable holds.
+const ARITHMETIC_WORD = /^(?:\(\(|\(*[A-Za-z_]\w*\[(?!\d+\]))/
+// A substitution the parser let through was quoted, and evaluating the subscript still runs it.
+const SUBSCRIPT_RUNS = /\w\[.*(?:\$\(|`)/s
+// Unlike ARITHMETIC_WORD, found anywhere in an expression.
+const SUBSCRIPT_IN_EXPRESSION = /[A-Za-z_]\w*\[(?!\d+\])/
+// A `printf` conversion that reads its value, or `*` its width, as a number.
+const NUMERIC_CONVERSION = /%[-+ #0-9.]*[^-+ #0-9.%sbqc]/
+// With one of these, `export` makes a variable whose values, now or later, are arithmetic.
+const EXPORTS_NUMBER = /^-[A-Za-z]*[iEF]/
+// The shell runs these itself, so no variable changes what they do; some evaluate a subscript in
+// their words.
 const BUILTINS = setOf('cd echo export false printf pwd test true')
 // With the test runners and package managers, these start the project's own code, which reads
 // variables as ordinary input.
@@ -610,6 +621,23 @@ function changesWhatRuns(program: string, viaEnv: boolean, { name, value }: Vari
   return !HARMLESS_VARIABLE.test(name) && (value === null || !isInert(name, value))
 }
 
+// Whether a built-in takes one of its words as a variable's name or as a number, and so evaluates a
+// subscript in it.
+function evaluatesSubscript(program: string, args: string[]): boolean {
+  const named = (word: string): boolean => ARITHMETIC_WORD.test(word)
+  const counted = (word: string): boolean => SUBSCRIPT_IN_EXPRESSION.test(word)
+  if (program === 'export') return args.some((arg) => EXPORTS_NUMBER.test(arg) || named(arg))
+  if (program === 'test')
+    return args.some(
+      (arg, i) => (args[i - 1] === '-v' && named(arg)) || (args[i - 1] === '-t' && counted(arg))
+    )
+  if (program !== 'printf') return false
+  const variable = args[0]?.startsWith('-v') ? args.slice(0, 2) : []
+  if (variable.some((arg) => named(arg.replace(/^-v/, '')))) return true
+  const format = args.findIndex((arg) => NUMERIC_CONVERSION.test(arg.replaceAll('%%', '')))
+  return format >= 0 && args.slice(format + 1).some(counted)
+}
+
 // `carried` holds the variables earlier commands of the line left set, and takes this one's.
 function simpleRisk({ words, writes }: SimpleCommand, worktree: string, carried: Variable[]): Risk {
   const { variables, viaEnv, command } = splitPrefix(words)
@@ -628,6 +656,12 @@ function simpleRisk({ words, writes }: SimpleCommand, worktree: string, carried:
   if (own.level === 'outside') return away ? outside(...own.reasons, 'elsewhere') : own
   if (away) return outside('elsewhere')
   if (inEffect.some((variable) => changesWhatRuns(program, viaEnv, variable))) return UNKNOWN
+  const prefix = words.slice(0, words.length - command.length)
+  if (prefix.some((word) => ARITHMETIC_WORD.test(word)) || evaluatesSubscript(program, args))
+    return UNKNOWN
+  // To another program `a[$(` is a pattern or plain text.
+  if ((!program || BUILTINS.has(program)) && words.some((word) => SUBSCRIPT_RUNS.test(word)))
+    return UNKNOWN
   return writes.some((target) => !NULL_DEVICES.has(target)) && own.level === 'safe' ? LOCAL : own
 }
 
