@@ -97,12 +97,76 @@ export function modHeld(
     : event.ctrlKey && !event.metaKey && !typesCharacter(event, platform)
 }
 
+function shortcutKey(event: KeyInput): string {
+  const key = event.key === ' ' ? 'space' : event.key.toLowerCase()
+  // Keep the typed character for Latin layouts, including Dvorak. For other
+  // scripts, use the physical key to recover the corresponding shortcut.
+  if (/^\p{L}$/u.test(key) && !/^\p{Script=Latin}$/u.test(key)) {
+    const code = event.code ?? ''
+    const letter = /^Key([A-Z])$/.exec(code)?.[1]
+    if (letter) return letter.toLowerCase()
+    const digit = /^Digit([0-9])$/.exec(code)?.[1]
+    if (digit) return digit
+    const punctuation: Record<string, string> = {
+      BracketLeft: '[',
+      BracketRight: ']',
+      Backslash: '\\',
+      Minus: '-',
+      Equal: '=',
+      Semicolon: ';',
+      Quote: "'",
+      Comma: ',',
+      Period: '.',
+      Slash: '/'
+    }
+    if (Object.hasOwn(punctuation, code)) return punctuation[code]
+  }
+  return key
+}
+
+const FRENCH_NUMBER_ROW: Record<string, string> = {
+  '0': 'à',
+  '1': '&',
+  '2': 'é',
+  '3': '"',
+  '4': "'",
+  '5': '(',
+  '6': '-',
+  '7': 'è',
+  '8': '_',
+  '9': 'ç'
+}
+
+export function numberRowShortcut(event: KeyInput, platform: Platform): string | null {
+  const digit = /^Digit([0-9])$/.exec(event.code ?? '')?.[1]
+  if (!digit) return null
+  const isFrenchSymbol = !event.shiftKey && event.key === FRENCH_NUMBER_ROW[digit]
+  const isShiftedDigit = event.shiftKey && event.key === digit
+  if (!isFrenchSymbol && !isShiftedDigit) return null
+  return shortcutFromKey(
+    {
+      key: digit,
+      metaKey: event.metaKey,
+      ctrlKey: event.ctrlKey,
+      altKey: event.altKey,
+      shiftKey: false
+    },
+    platform
+  )
+}
+
+export function shortcutToRecord(event: KeyInput, platform: Platform): string | null {
+  const numberRow = numberRowShortcut(event, platform)
+  if (numberRow && event.shiftKey) return numberRow
+  return shortcutFromKey(event, platform) ?? numberRow
+}
+
 export function shortcutFromKey(event: KeyInput, platform: Platform): string | null {
   if (typesCharacter(event, platform)) return null
   // The system owns the Windows key, so no press that holds it is a shortcut.
   if (platform === 'windows' && event.metaKey) return null
   if (!event.metaKey && !event.ctrlKey && !event.altKey) return null
-  let key = event.key === ' ' ? 'space' : event.key.toLowerCase()
+  let key = shortcutKey(event)
   if (event.altKey && event.code?.startsWith('Key')) key = event.code.slice(3).toLowerCase()
   if (event.altKey && event.code?.startsWith('Digit')) key = event.code.slice(5)
   if (key === '=') key = '+'

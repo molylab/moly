@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   defaultShortcuts,
   modHeld,
+  numberRowShortcut,
   normalizeShortcuts,
   shortcutConflict,
   shortcutFromKey,
   shortcutLabel,
+  shortcutToRecord,
   validShortcuts
 } from '../../src/shared/shortcuts'
 
@@ -54,6 +56,117 @@ describe('default shortcuts', () => {
 })
 
 describe('shortcutFromKey', () => {
+  it.each([
+    ['х', 'BracketLeft', '['],
+    ['ґ', 'Backslash', '\\'],
+    ['ж', 'Semicolon', ';']
+  ])('handles Cyrillic punctuation positions %s on %s', (key, code, expected) => {
+    expect(shortcutFromKey({ ...press, key, code, metaKey: true }, 'mac')).toBe(
+      expected ? `Meta+${expected}` : null
+    )
+  })
+  it.each([
+    ['к', 'KeyR', 'r'],
+    ['л', 'KeyK', 'k'],
+    ['а', 'KeyF', 'f']
+  ])('uses the physical key for %s on %s', (key, code, expected) => {
+    expect(shortcutFromKey({ ...press, key, code, ctrlKey: true }, 'windows')).toBe(
+      `Control+${expected}`
+    )
+  })
+
+  it('keeps the typed Latin key when the physical position differs', () => {
+    expect(shortcutFromKey({ ...press, key: 'a', code: 'KeyQ', ctrlKey: true }, 'windows')).toBe(
+      'Control+a'
+    )
+    expect(shortcutFromKey({ ...press, key: 'k', code: 'KeyV', metaKey: true }, 'mac')).toBe(
+      'Meta+k'
+    )
+  })
+
+  it.each([
+    ['&', 'Digit1', '1'],
+    ['é', 'Digit2', '2'],
+    ['"', 'Digit3', '3'],
+    ["'", 'Digit4', '4'],
+    ['(', 'Digit5', '5'],
+    ['-', 'Digit6', '6'],
+    ['è', 'Digit7', '7'],
+    ['_', 'Digit8', '8'],
+    ['ç', 'Digit9', '9'],
+    ['à', 'Digit0', '0']
+  ])('reads French number row %s on %s', (key, code, expected) => {
+    expect(numberRowShortcut({ ...press, key, code, ctrlKey: true }, 'windows')).toBe(
+      `Control+${expected}`
+    )
+  })
+
+  it('records shifted French digits without the Shift that the layout adds', () => {
+    expect(
+      shortcutToRecord(
+        { ...press, key: '1', code: 'Digit1', ctrlKey: true, shiftKey: true },
+        'windows'
+      )
+    ).toBe('Control+1')
+    expect(
+      shortcutToRecord(
+        { ...press, key: '6', code: 'Digit6', ctrlKey: true, shiftKey: true },
+        'windows'
+      )
+    ).toBe('Control+6')
+    expect(
+      shortcutToRecord(
+        { ...press, key: '0', code: 'Digit0', ctrlKey: true, shiftKey: true },
+        'windows'
+      )
+    ).toBe('Control+0')
+  })
+
+  it('records French symbols as typed and keeps QWERTY shifts', () => {
+    expect(shortcutToRecord({ ...press, key: '&', code: 'Digit1', ctrlKey: true }, 'windows')).toBe(
+      'Control+&'
+    )
+    expect(shortcutToRecord({ ...press, key: '-', code: 'Digit6', ctrlKey: true }, 'windows')).toBe(
+      'Control+-'
+    )
+    expect(
+      shortcutToRecord(
+        { ...press, key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true },
+        'windows'
+      )
+    ).toBe('Control+Shift+!')
+  })
+
+  it('does not infer letters from unrelated keys or missing codes', () => {
+    expect(
+      shortcutFromKey({ ...press, key: 'ж', code: 'F13', ctrlKey: true }, 'windows')
+    ).toBeNull()
+    expect(shortcutFromKey({ ...press, key: 'ж', ctrlKey: true }, 'windows')).toBeNull()
+    expect(shortcutFromKey({ ...press, key: 'к', code: 'KeyK' }, 'windows')).toBeNull()
+  })
+
+  it('keeps shifted digits and unrelated punctuation distinct', () => {
+    expect(
+      shortcutFromKey(
+        { ...press, key: '1', code: 'Digit1', ctrlKey: true, shiftKey: true },
+        'windows'
+      )
+    ).toBe('Control+Shift+1')
+    expect(shortcutFromKey({ ...press, key: '&', code: 'Digit7', ctrlKey: true }, 'windows')).toBe(
+      'Control+&'
+    )
+    expect(shortcutFromKey({ ...press, key: '&', code: 'Digit1' }, 'windows')).toBeNull()
+  })
+
+  it('recognizes the platform modifier for Cyrillic shortcuts', () => {
+    expect(shortcutFromKey({ ...press, key: 'Л', code: 'KeyK', metaKey: true }, 'mac')).toBe(
+      'Meta+k'
+    )
+    expect(shortcutFromKey({ ...press, key: 'а', code: 'KeyF', ctrlKey: true }, 'windows')).toBe(
+      'Control+f'
+    )
+  })
+
   it('reads Ctrl on Windows and ignores the Windows key', () => {
     expect(shortcutFromKey({ ...press, key: 'k', ctrlKey: true }, 'windows')).toBe('Control+k')
     expect(shortcutFromKey({ ...press, key: 'k', metaKey: true }, 'windows')).toBeNull()
