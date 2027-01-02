@@ -1,5 +1,5 @@
 import { t } from '../../src/renderer/src/strings/t'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { defaultState } from '../../src/main/store'
 import { sidebarSessions } from '../../src/shared/sessions'
 import type { AppState, PermissionRequest, QuickReplyState, Session } from '../../src/shared/types'
@@ -17,6 +17,11 @@ import {
   newTaskProjectId,
   projectLabel
 } from '../../src/renderer/src/board-model'
+
+const usePlatform = (platform: 'mac' | 'windows'): void => {
+  vi.stubGlobal('window', { moly: { platform } })
+}
+afterEach(() => vi.unstubAllGlobals())
 
 const now = new Date('2026-11-08T12:00:00Z')
 const live = {
@@ -245,6 +250,7 @@ it('new tasks follow the viewed space and label projects with their space', () =
 })
 
 it('distinguishes projects with the same name in one space by their parent folder', () => {
+  usePlatform('mac')
   const state = defaultState()
   state.projects = ['/work/app', '/personal/app'].map((repoPath, index) => ({
     id: String(index),
@@ -274,6 +280,7 @@ it('distinguishes projects with the same name in one space by their parent folde
 })
 
 it('distinguishes projects whose immediate parent folders have the same name', () => {
+  usePlatform('mac')
   const state = defaultState()
   state.projects = ['/me/a/src/app', '/me/b/src/app'].map((repoPath, index) => ({
     id: String(index),
@@ -288,6 +295,25 @@ it('distinguishes projects whose immediate parent folders have the same name', (
     'a/src/app',
     'b/src/app'
   ])
+})
+
+it.each([
+  ['windows', ['C:\\me\\work\\app', 'C:\\me\\home\\app'], ['work/app', 'home/app']],
+  ['windows', ['C:/me/work/app', 'C:\\me\\home\\app'], ['work/app', 'home/app']],
+  ['mac', ['/me/a\\b/app', '/me/c\\b/app'], ['a\\b/app', 'c\\b/app']]
+] as const)('splits project paths into folders as %s does: %j', (platform, paths, labels) => {
+  usePlatform(platform)
+  const state = defaultState()
+  state.projects = paths.map((repoPath, index) => ({
+    id: String(index),
+    spaceId: state.spaces[0].id,
+    name: 'app',
+    slug: 'app',
+    repoPath,
+    secrets: [],
+    overrides: {}
+  }))
+  expect(state.projects.map((project) => projectLabel(state, project))).toEqual(labels)
 })
 
 it('keeps paused lanes visible and orders attention, paused, running, queued, idle', () => {

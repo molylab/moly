@@ -7,6 +7,7 @@ import {
   type AppState,
   type ExistingTaskSource
 } from '../../../shared/types'
+import { splitPath } from '../../../shared/path-rules'
 import { startAccounts, startFrozen } from '../../../shared/start-accounts'
 import {
   agentChoice,
@@ -17,6 +18,7 @@ import {
 } from '../compare-choice'
 import { AgentRadio } from './AgentRadio'
 import { useNow } from '../hooks'
+import { currentPlatform } from '../platform'
 import { newTaskPresets } from '../preset-readiness'
 import { newTaskProjectId, projectLabel, projectName } from '../board-model'
 import { agentName, errorMessage, shortRef } from '../format'
@@ -443,5 +445,5 @@ export function NewTaskDialog(props: { state: AppState } & NewTaskRequest): Reac
 }
 
 function folderOf(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1)
+  return splitPath(path, currentPlatform()).at(-1) ?? path
 }

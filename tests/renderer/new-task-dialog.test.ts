@@ -100,6 +100,23 @@ it('closes the mounted dialog through Cancel', async () => {
   expect(closeNewTask).toHaveBeenCalled()
 })
 
+it('names an existing worktree by its folder on Windows', async () => {
+  view.unmount()
+  mockMoly({
+    platform: 'windows',
+    getTaskBase: vi.fn(async () => 'refs/heads/main'),
+    listTaskSources: vi.fn(async () => [
+      { kind: 'worktree', branch: 'second', worktreePath: 'C:\\me\\trees\\second-tree' }
+    ])
+  })
+  view = render(createElement(NewTaskDialog, { state: startState(), projectId: 'p' }))
+  await click(button(view.container, t('newTask.existing')))
+  await pick('0')
+  expect(view.container.querySelector('span.num[title$="second-tree"]')?.textContent).toBe(
+    'second-tree'
+  )
+})
+
 it('names the folder branch used as the base of a new task', async () => {
   await click(button(view.container, t('newTask.fresh')))
   expect(view.container.textContent).toContain(t('newTask.createsBranch'))

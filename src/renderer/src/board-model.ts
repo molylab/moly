@@ -2,6 +2,7 @@ import { sessionBackgroundRunning } from './background-count'
 import { sessionGlyph, type GlyphState } from './glyphs'
 import { isLiveSession, type SidebarSessions } from '../../shared/sessions'
 import { sidebarItems } from '../../shared/sidebar-order'
+import { splitPath } from '../../shared/path-rules'
 import { removalUnfinished } from '../../shared/sessions'
 import type {
   AgentKind,
@@ -20,6 +21,7 @@ import type {
 
 import type { OrchestratorState } from '../../shared/orchestrator/state'
 import { t } from './strings/t'
+import { currentPlatform } from './platform'
 import { agentName } from './format'
 import { boardComparisons, comparedTasks, type BoardComparison } from './board-comparisons'
 import { ledWork, type LedWork } from './board-orchestrators'
@@ -511,7 +513,8 @@ export function projectFolder(state: AppState, project: Project): string {
       other.id !== project.id && other.spaceId === project.spaceId && other.name === project.name
   )
   if (twins.length === 0) return ''
-  const parents = (path: string): string[] => path.split('/').slice(0, -1)
+  const platform = currentPlatform()
+  const parents = (path: string): string[] => splitPath(path, platform).slice(0, -1)
   const own = parents(project.repoPath)
   for (let depth = 1; depth < own.length; depth++) {
     const end = own.slice(-depth).join('/')

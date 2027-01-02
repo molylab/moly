@@ -20,7 +20,10 @@ import {
 } from '../fixtures/dom'
 
 const initial = useMoly.getState()
-beforeEach(() => useMoly.setState(initial, true))
+beforeEach(() => {
+  useMoly.setState(initial, true)
+  mockMoly({})
+})
 function dialog(isRepository = false, state = defaultState()): ReactElement {
   return createElement(NewProjectDialog, { state, repoPath: '/plain', isRepository })
 }
@@ -30,6 +33,13 @@ it('shows the folder name, hint and creation button for a plain folder', () => {
   expect(container.textContent).toContain(t('project.createRepositoryHint'))
   expect(button(container, t('project.createRepository')).disabled).toBe(false)
   expect(get(container, 'dialog').open).toBe(true)
+})
+it('keeps the folder name of a Windows path apart, so a long path does not cut it off', () => {
+  mockMoly({ platform: 'windows' })
+  const repoPath = 'C:\\Users\\me\\code\\notes'
+  const { container } = render(createElement(NewProjectDialog, { state: defaultState(), repoPath }))
+  const parts = get(container, 'p[title]').children
+  expect([...parts].map((part) => part.textContent)).toEqual(['C:\\Users\\me\\code\\', 'notes'])
 })
 it('shows Add project without the creation hint for a repository', () => {
   const { container } = render(dialog(true))

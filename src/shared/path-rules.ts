@@ -27,6 +27,11 @@ export function isNetworkPath(path: string, platform: Platform): boolean {
   return platform === 'windows' && /^[\\/]{2}/.test(path)
 }
 
+/** The names of a path as written. A leading '' stands for the root. */
+export function splitPath(path: string, platform: Platform): string[] {
+  return path.split(separators(platform))
+}
+
 function pathSegments(path: string, platform: Platform): string[] {
   return path.split(separators(platform)).filter((segment) => segment !== '')
 }

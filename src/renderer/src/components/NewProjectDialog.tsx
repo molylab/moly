@@ -1,5 +1,6 @@
 import { ChevronRight, FolderOpen, FolderPlus, type LucideIcon } from 'lucide-react'
 import { withTilde } from '../../../shared/home-path'
+import { splitPath } from '../../../shared/path-rules'
 import type { Platform } from '../../../shared/platform'
 import { sidebarItems } from '../../../shared/sidebar-order'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
@@ -35,7 +36,8 @@ export function NewProjectDialog({
   const shownPath = location ? withTilde(target, location.homePath, currentPlatform()) : target
   const choosing = !repoPath && !creating
   const titleId = useId()
-  const separator = repoPath.lastIndexOf('/') + 1
+  const folder = splitPath(repoPath, currentPlatform()).at(-1) ?? ''
+  const separator = repoPath.length - folder.length
   const selected = useMoly((store) => store.selectedSpaceId)
   const [spaceId, setSpaceId] = useState(selected ?? sidebarItems(state.spaces)[0]?.id ?? '')
   const space = state.spaces.find((candidate) => candidate.id === spaceId)
