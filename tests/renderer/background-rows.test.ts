@@ -151,6 +151,28 @@ it('shows only the last lines of the output', () => {
   expect(lastLines(`${lines.join('\n')}\n\n`).split('\n')).toEqual(lines.slice(-12))
 })
 
+it('shows the output without its colour and cursor codes', () => {
+  expect(lastLines('\u001b[32m✓ passed\u001b[0m\n\u001b[2K\u001b[1Gdone\n')).toBe('✓ passed\ndone')
+})
+
+it('shows a redrawn line only as it was last drawn', () => {
+  expect(lastLines('start\n10%\r50%\r\u001b[K100%\ndone\n')).toBe('start\n100%\ndone')
+})
+
+it('keeps the latest state of a line whose redraw has only begun', () => {
+  expect(lastLines('10%\r50%\r')).toBe('50%')
+  expect(lastLines('10%\r50%\r\u001b[0m')).toBe('50%')
+})
+
+it('keeps the text of lines that end in a Windows line break', () => {
+  expect(lastLines('one\r\n10%\r100%\r\ntwo\r\n')).toBe('one\n100%\ntwo')
+})
+
+it('does not count blank lines made only of codes at the end as output', () => {
+  const lines = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`)
+  expect(lastLines(`${lines.join('\n')}\n\u001b[0m\n\u001b[?25h`)).toBe(lines.join('\n'))
+})
+
 it('a row names the latest progress: summary, else description, else the last tool', () => {
   const progressOf = (progress: BackgroundItem['progress']): string | null =>
     backgroundRow(item({ name: 'build-ticket', progress }), now, none).progress
