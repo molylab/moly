@@ -161,41 +161,50 @@ function looksLikePath(word: string): boolean {
 
 interface PatternFlags {
   pattern: readonly string[]
-  file: readonly string[]
-  // Letters whose value is glued to them or is the next word; the one of a suffix is only glued.
+  // A `value` letter takes the rest of its word or the next word, a `suffix` letter only the rest.
   value: readonly string[]
   suffix?: readonly string[]
+  // A long flag that makes every operand a path.
+  pathsOnly?: string
+  // Long flags whose separate value names no file.
+  longValue?: readonly string[]
+  // A `value` letter that takes `name=value`. Only a value with `..` counts as a path: `FS=/` names
+  // no file.
+  assign?: string
 }
 
 const PATTERN_FLAGS: Partial<Record<string, PatternFlags>> = {
   grep: {
     pattern: ['-e', '--regexp'],
-    file: ['-f', '--file'],
     value: ['A', 'B', 'C', 'd', 'D', 'm']
   },
   rg: {
     pattern: ['-e', '--regexp'],
-    file: ['-f', '--file'],
-    value: ['A', 'B', 'C', 'E', 'g', 'j', 'M', 'm', 'r', 't', 'T']
+    value: ['A', 'B', 'C', 'E', 'g', 'j', 'M', 'm', 'r', 't', 'T'],
+    pathsOnly: '--files',
+    longValue: ['--glob', '--iglob', '--path-separator']
   },
   sed: {
     pattern: ['-e', '--expression'],
-    file: ['-f', '--file'],
     value: [],
     suffix: ['i', 'I', 'l']
   },
-  awk: { pattern: [], file: ['-f', '--file'], value: ['F', 'v'] }
+  awk: { pattern: [], value: ['F', 'v'], assign: 'v' }
 }
 
 function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags): string[] {
   const paths: string[] = []
   let inFlags = true
   let patternGiven = false
-  let pending: 'value' | 'file' | null = null
+  let pending: 'value' | 'file' | 'assign' | null = null
   const operands: string[] = []
   for (const arg of args) {
     if (pending) {
       if (pending === 'file') paths.push(arg)
+      if (pending === 'assign') {
+        const value = arg.slice(arg.indexOf('=') + 1)
+        if (value.split('/').includes('..')) paths.push(value)
+      }
       pending = null
       continue
     }
@@ -208,15 +217,19 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
       const eq = arg.indexOf('=')
       const name = eq === -1 ? arg : arg.slice(0, eq)
       const value = eq === -1 ? null : arg.slice(eq + 1)
-      if (spec?.pattern.includes(name)) {
+      if (name === spec?.pathsOnly) {
+        patternGiven = true
+      } else if (spec?.pattern.includes(name)) {
         patternGiven = true
         if (value === null) pending = 'value'
-      } else if (spec?.file.includes(name)) {
+      } else if (spec && name === '--file') {
         patternGiven = true
         if (value !== null) paths.push(value)
         else pending = 'file'
       } else if (value !== null) {
         paths.push(value)
+      } else if (spec?.longValue?.includes(name)) {
+        pending = 'value'
       }
       continue
     }
@@ -231,7 +244,7 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
             handled = true
             break
           }
-          if (ch === 'f' && spec.file.includes('-f')) {
+          if (ch === 'f') {
             patternGiven = true
             const rest = arg.slice(i + 1)
             if (rest.length > 0) paths.push(rest.startsWith('=') ? rest.slice(1) : rest)
@@ -241,7 +254,7 @@ function candidatePaths(args: string[], skipFirst: boolean, spec?: PatternFlags)
           }
           if (spec.suffix?.includes(ch)) break
           if (spec.value.includes(ch)) {
-            if (i === arg.length - 1) pending = 'value'
+            if (i === arg.length - 1) pending = ch === spec.assign ? 'assign' : 'value'
             break
           }
         }
@@ -307,7 +320,7 @@ function gitWords(sub: string, options: string[]): string[] {
     if (!/^-\w/.test(option)) {
       words.push(option)
       if (option === '--') break
-      if (option === '--sort') i++
+      if (option === '--sort' || option === '--message') i++
       continue
     }
     for (let at = 1; at < option.length; at++) {
@@ -320,7 +333,7 @@ function gitWords(sub: string, options: string[]): string[] {
   return words
 }
 
-// Throws away uncommitted work or a ref of the repository every worktree shares.
+// Throws away uncommitted work, or a ref or reflog entries of the repository every worktree shares.
 function gitDiscards(sub: string, options: string[]): boolean {
   const words = gitWords(sub, options)
   const has = (...flags: string[]): boolean => words.some((word) => flags.includes(word))
@@ -341,6 +354,8 @@ function gitDiscards(sub: string, options: string[]): boolean {
       return !has('--staged', '-S') || has('--worktree', '-W')
     case 'stash':
       return options[0] === 'drop' || options[0] === 'clear'
+    case 'reflog':
+      return ['expire', 'delete', 'drop'].includes(options[0])
     case 'branch':
       return has('-d', '-D', '--delete', '-f', '--force')
     case 'tag':
@@ -359,7 +374,11 @@ function gitRisk(args: string[]): Risk {
   if (gitDiscards(sub, options)) return outside('deletes')
   if (GIT_NETWORK.has(sub)) return outside('network')
   if (GIT_HISTORY.has(sub)) return safe('history')
-  const listing = gitWords(sub, options).every((word) => /^-(?![dDmMu]$)/.test(word))
+  const end = options.indexOf('--')
+  // A name after `--` is still a name to create.
+  const listing =
+    gitWords(sub, options).every((word) => /^-(?![dDmMu]$)/.test(word)) &&
+    (end === -1 || end === options.length - 1)
   if ((sub === 'branch' || sub === 'tag' || sub === 'remote') && listing) return safe('history')
   if (sub === 'stash' && (options[0] === 'list' || options[0] === 'show')) return safe('history')
   return GIT_LOCAL.has(sub) ? LOCAL : UNKNOWN
@@ -412,7 +431,8 @@ function sedRisk(args: string[]): Risk {
     else if (arg.startsWith('--')) continue
     else if (/^-./.test(arg)) {
       const flags = arg.slice(1)
-      if (flags.includes('i')) inPlace = true
+      // `I` is the in-place flag of BSD sed. What follows -e is the script, not flags.
+      if (/^[^e]*[iI]/.test(flags)) inPlace = true
       const script = flags.indexOf('e')
       if (script >= 0) scripts.push(flags.slice(script + 1) || (args[++i] ?? ''))
     } else operands.push(arg)

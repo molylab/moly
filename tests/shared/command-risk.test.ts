@@ -33,7 +33,10 @@ describe('commands that change nothing', () => {
     'git log --oneline -5',
     'git diff HEAD~1 -- src',
     'git branch',
-    'git branch --sort -committerdate'
+    'git branch --sort -committerdate',
+    'git branch --',
+    'git reflog',
+    'git reflog show'
   ])('%s looks at the history', (command) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'safe', kind: 'history' })
   })
@@ -57,6 +60,12 @@ describe('commands that change nothing', () => {
     'echo done',
     "sed -n '1,20p' src/a.ts",
     "sed 's|http|https|g' src/a.ts",
+    "sed -n '/foo/Ip' src/a.ts",
+    'sed -n -es/a/b/Ip src/a.ts',
+    'rg --files',
+    'rg --files src',
+    "rg --files --glob '/src/**' src",
+    'grep --files /api/ src',
     'sort notes.txt'
   ])('%s only reads', (command) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'safe', kind: 'reads' })
@@ -68,6 +77,10 @@ describe('commands that change this worktree', () => {
     'mkdir -p src/board',
     'npx prettier --write src',
     "sed -i '' 's/a/b/' src/x.ts",
+    "sed -I '' 's/a/b/' src/a.ts",
+    'git branch -- topic',
+    'git reset -- --hard',
+    'git tag -a v1.0.0 --message "-d was removed" HEAD',
     'git add -A && git commit -m "Board cards"',
     'echo hi > notes.txt',
     'npm run build',
@@ -103,8 +116,12 @@ describe('commands that reach outside this worktree', () => {
     ['git checkout -- .', ['deletes']],
     ['git checkout -f', ['deletes']],
     ['git restore .', ['deletes']],
+    ['git restore -- --staged', ['deletes']],
     ['git stash drop', ['deletes']],
     ['git stash clear', ['deletes']],
+    ['git reflog expire --expire=now --all', ['deletes']],
+    ['git reflog delete HEAD@{0}', ['deletes']],
+    ['git reflog drop --all', ['deletes']],
     ['git branch -D main', ['deletes']],
     ['git branch -df feat', ['deletes']],
     ['git branch -Df feat', ['deletes']],
@@ -144,6 +161,10 @@ describe('commands that reach outside this worktree', () => {
     ['awk -f prog.awk /etc/passwd', ['elsewhere']],
     ["awk -vfile=1 '{print}' /etc/passwd", ['elsewhere']],
     ["awk -Fsep '{print}' /etc/passwd", ['elsewhere']],
+    ["awk -v a=1 -v d=src/../../secret '{print}' src/a.ts", ['elsewhere']],
+    ['rg --files ~/x', ['elsewhere']],
+    ["awk -v f=../x '{print}' src/a.ts", ['elsewhere']],
+    ['rg ~/x --files', ['elsewhere']],
     ['echo x > /tmp/out.txt', ['elsewhere']],
     ['cd .. && ls', ['elsewhere']],
     ['ls ../../other', ['elsewhere']],
@@ -229,6 +250,7 @@ describe('commands Moly cannot read', () => {
     "echo 'unterminated",
     '',
     'npx some-unknown-tool',
+    "awk -v FS=/ '{print $1}' src/a.ts",
     `awk 'BEGIN{system("rm -rf src")}'`,
     "sed 's/x/rm -rf src/e' f",
     "sed 's/x/y/w out.txt' f",
