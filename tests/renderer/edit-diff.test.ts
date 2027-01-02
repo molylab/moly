@@ -18,6 +18,18 @@ it('shows a new file as added lines', () => {
   ])
 })
 
+it('adds no empty line after the last line of a new file', () => {
+  expect(changedLines(null, 'one\ntwo\n')).toEqual([
+    { kind: 'added', text: 'one' },
+    { kind: 'added', text: 'two' }
+  ])
+  expect(changedLines(null, '')).toEqual([])
+})
+
+it('shows a line break added at the end of an existing file', () => {
+  expect(changedLines('one', 'one\n')).toEqual([{ kind: 'added', text: '' }])
+})
+
 it('replaces a block it cannot line up cheaply as a whole', () => {
   const before = Array.from({ length: 800 }, (_, index) => `old ${index}`).join('\n')
   const after = Array.from({ length: 800 }, (_, index) => `new ${index}`).join('\n')
