@@ -67,6 +67,8 @@ function run(
       { env: { PATH: `${launchers}:${bin}:/usr/bin:/bin`, ...env } },
       (error, stdout, stderr) => done({ code: error ? Number(error.code) : 0, stdout, stderr })
     )
+    // A launcher that refuses ends without reading its input, which breaks the pipe.
+    child.stdin?.on('error', () => undefined)
     child.stdin?.end(stdin)
   })
 }
