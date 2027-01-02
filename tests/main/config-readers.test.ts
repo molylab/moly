@@ -26,6 +26,7 @@ import type {
 } from '../../src/shared/types'
 import { makeClaudeBase, makeCodexBase, makePlugin } from '../fixtures/config-fixtures'
 import { skillMarkdown } from '../fixtures/skills'
+import { FAKE_TOKENS, filler, ORDINARY_TEXT } from '../fixtures/tokens'
 import { onMac } from '../fixtures/platform'
 import { linkFolder } from '../fixtures/fs'
 
@@ -1033,6 +1034,21 @@ describe('readConfig scans and masking', () => {
     expect(find(items, 'skill', 'shared').path).toBe(
       join(root, 'home', '.agents', 'skills', 'shared', 'SKILL.md')
     )
+  })
+})
+
+describe('token shapes in the preview', () => {
+  it.each(Object.entries(FAKE_TOKENS))('hides a %s token standing alone', (_name, token) => {
+    expect(maskCommand(`error: ${token} rejected`)).toBe('error: *** rejected')
+  })
+
+  it('hides all of an Atlassian token whose `=` reads as an assignment', () => {
+    const token = `ATATT3x${filler(60)}_token=${filler(8)}`
+    expect(maskCommand(`error: ${token} rejected`)).toMatch(/^error: (\*\*\*)+ rejected$/)
+  })
+
+  it.each(ORDINARY_TEXT)('leaves %j as it is', (line) => {
+    expect(maskCommand(line)).toBe(line)
   })
 })
 

@@ -1,5 +1,6 @@
 import { DROPPED_SETTINGS_KEYS } from '../own-set'
 import { isRecord } from '../../../shared/record'
+import { PREVIEW_TOKEN } from '../../secrets/token-shapes'
 import { isSecretName } from './secret-name'
 import { CONTINUATION, requote, splitShellWords, type ShellWord } from './shell-words'
 
@@ -43,8 +44,6 @@ const JSON_SCALAR = new RegExp(
 const URL_USERINFO = /\b([a-z][\w+.-]{0,31}:\/\/)([^/?#@:\s"'<>]*:)?[^/?#\s"'<>]*@/gi
 const QUERY_OR_FRAGMENT = /[?#][^?#\s"'<>]*/g
 const BEARER = /\b(bearer)([ \t]+)([^\s"';&|]+)/gi
-const TOKEN_SHAPE =
-  /\b(?:(?:sk-|gh[pousr]_|github_pat_|xox[abpr]-|lin_(?:api|oauth)_|xai-)[\w-]{6,}|npm_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16}\b)/g
 const DOTTED_RUN = /[\w-]+(?:\.[\w-]+)*/g
 const JWT_START = /\beyJ/
 
@@ -192,11 +191,19 @@ function maskWord(text: string, depth: number, afterScriptFlag: boolean): WordMa
 
 function maskWhole(text: string): string | null {
   const assignment = ASSIGNMENT.exec(text)
-  if (assignment?.[1] && isSecretKey(assignment[1])) return `${assignment[0]}${MASK}`
+  if (assignment?.[1] && isSecretKey(assignment[1]) && !insideToken(text, assignment[0].length - 1))
+    return `${assignment[0]}${MASK}`
   const header = HEADER.exec(text)
   if (header?.[1] && isSecretName(header[1])) return `${header[0]}${MASK}`
   const user = ATTACHED_USER.exec(text)
   return user ? `${user[0]}${MASK}` : null
+}
+
+// An Atlassian token carries `=` itself, which must not split it into a name and a value.
+function insideToken(text: string, at: number): boolean {
+  return [...text.matchAll(PREVIEW_TOKEN)].some(
+    ({ 0: token, index }) => index <= at && at < index + token.length
+  )
 }
 
 // Only the last segment of a dotted or path-like assignment or query key says what it holds:
@@ -219,7 +226,7 @@ function maskText(text: string): string {
     maskUrl(maskJson(text))
       .replace(BEARER, maskBearer)
       .replace(NPM_AUTH_VALUE, `$1${MASK}`)
-      .replace(TOKEN_SHAPE, MASK)
+      .replace(PREVIEW_TOKEN, MASK)
   )
 }
 

@@ -1,9 +1,10 @@
+import { TOKEN } from '../secrets/token-shapes'
+
 export const REDACTED = '[redacted]'
 
 // Every repeat that may start at many places in one long run is bounded, so a 2 MiB log of base64 or dotted
 // text costs linear time instead of a rescan from each word boundary.
-const VENDOR_KEY =
-  /\b(?:sk-ant-[\w-]{16,}|sk-(?:proj-)?[\w-]{20,}|xai-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|lin_api_\w{16,}|lin_oauth_\w{16,})/g
+
 // Only the header is bounded: a payload or signature scan ends at the next dot, so it never repeats.
 const JWT = /\beyJ[\w-]{1,2048}\.[\w-]+\.[\w-]*/g
 const AUTH_SCHEME = /\b((?:Bearer|Basic)\s+)(?!\[redacted\])[\w.~+/=-]+/gi
@@ -31,14 +32,18 @@ export function withoutFolders(text: string): string {
 
 /** Replaces each secret Moly knows the shape of and every e-mail address, keeping the rest of the line. */
 export function redactSecrets(text: string): string {
-  return text
-    .replace(VENDOR_KEY, REDACTED)
-    .replace(JWT, REDACTED)
-    .replace(AUTH_SCHEME, `$1${REDACTED}`)
-    .replace(URL_PASSWORD, `$1${REDACTED}`)
-    .replace(EMAIL, REDACTED)
-    .replace(QUOTED_VALUE, (match: string, head: string, quote: string) =>
-      match.endsWith(`${REDACTED}${quote}`) ? match : `${head}${quote}${REDACTED}${quote}`
-    )
-    .replace(BARE_VALUE, `$1${REDACTED}`)
+  return (
+    text
+      .replace(JWT, REDACTED)
+      .replace(AUTH_SCHEME, `$1${REDACTED}`)
+      .replace(URL_PASSWORD, `$1${REDACTED}`)
+      .replace(QUOTED_VALUE, (match: string, head: string, quote: string) =>
+        match.endsWith(`${REDACTED}${quote}`) ? match : `${head}${quote}${REDACTED}${quote}`
+      )
+      .replace(BARE_VALUE, `$1${REDACTED}`)
+      // A secret value that goes on past a token's shape must reach the rules above whole, and a token
+      // before `@` must be hidden before EMAIL reads it as a mailbox.
+      .replace(TOKEN, REDACTED)
+      .replace(EMAIL, REDACTED)
+  )
 }

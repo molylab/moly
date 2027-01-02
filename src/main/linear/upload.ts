@@ -1,6 +1,7 @@
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import { tEnglish } from '../../renderer/src/strings/t'
+import { TOKEN } from '../secrets/token-shapes'
 import { readBoundedInWorktree, stateInWorktree } from '../worktree-fs'
 import {
   type LinearClient,
@@ -24,15 +25,7 @@ const CONTENT_TYPES: Record<string, string> = {
 
 export const UPLOAD_TYPES: readonly string[] = Object.keys(CONTENT_TYPES)
 
-const SECRET_PATTERNS = [
-  /lin_api_[A-Za-z0-9]{20,}/,
-  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/,
-  /\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/,
-  /\bxai-[A-Za-z0-9]{20,}/,
-  /\bxox[abeoprs]-[A-Za-z0-9-]{10,}/,
-  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/
-]
+const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/
 
 export interface WorktreeFile {
   bytes: Buffer
@@ -41,7 +34,7 @@ export interface WorktreeFile {
 }
 
 export function holdsSecret(text: string): boolean {
-  return SECRET_PATTERNS.some((pattern) => pattern.test(text))
+  return text.search(TOKEN) !== -1 || PRIVATE_KEY.test(text)
 }
 
 export async function worktreeFile(worktree: string, path: string): Promise<WorktreeFile> {

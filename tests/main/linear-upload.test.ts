@@ -13,6 +13,7 @@ import {
   worktreeFile
 } from '../../src/main/linear/upload'
 import { t } from '../../src/renderer/src/strings/t'
+import { FAKE_TOKENS, ORDINARY_TEXT } from '../fixtures/tokens'
 
 const hooks = vi.hoisted(() => ({ afterRealpath: null as null | (() => Promise<void>) }))
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -119,6 +120,18 @@ describe('linear upload', () => {
     ]
     for (const shape of shapes) expect(holdsSecret(`token: ${shape}\n`)).toBe(true)
     expect(holdsSecret('# Notes\nsk-learn and the lin_api word, nothing more')).toBe(false)
+  })
+
+  it.each(Object.entries(FAKE_TOKENS))(
+    'a .md holding a %s token is refused',
+    async (_name, token) => {
+      await writeFile(join(worktree, 'notes.md'), `error: ${token} rejected\n`)
+      await refused('notes.md', t('linear.tools.fileSecret', { path: 'notes.md' }))
+    }
+  )
+
+  it.each([...ORDINARY_TEXT, 'class sk-button-primary'])('holdsSecret lets %j pass', (line) => {
+    expect(holdsSecret(line)).toBe(false)
   })
 
   it('a .md holding a credential pattern is refused with fileSecret and the message names the file, not the match', async () => {

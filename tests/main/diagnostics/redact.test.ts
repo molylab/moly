@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { REDACTED, redactSecrets, withoutFolders } from '../../../src/main/diagnostics/redact'
+import { FAKE_TOKENS, filler, ORDINARY_TEXT } from '../../fixtures/tokens'
 
 // Made-up secrets in each vendor's documented shape, assembled here so no literal looks like a real key.
-const filler = (length: number): string => 'Fake0'.repeat(length).slice(0, length)
 const FAKE = {
   anthropic: `sk-ant-api03-${filler(40)}-AA`,
   openai: `sk-proj-${filler(32)}`,
@@ -41,6 +41,31 @@ describe('redactSecrets', () => {
     expect(redacted).toBe(`${before}${REDACTED}${after}`)
   })
 
+  it.each(Object.entries(FAKE_TOKENS))('hides a %s token standing alone', (_name, token) => {
+    expect(redactSecrets(`error: ${token} rejected`)).toBe(`error: ${REDACTED} rejected`)
+  })
+
+  it.each([...ORDINARY_TEXT, 'class sk-button-primary'])('leaves %j as it is', (line) => {
+    expect(redactSecrets(line)).toBe(line)
+  })
+
+  it.each([
+    [`token=${FAKE_TOKENS.gitlab}.${filler(20)}`, `token=${REDACTED}`],
+    [`Bearer ${FAKE_TOKENS.npm}.${filler(20)}`, `Bearer ${REDACTED}`],
+    [`password=${FAKE_TOKENS.awsAccessKey}-${filler(12)}`, `password=${REDACTED}`],
+    [`"password": "${filler(12)}-${FAKE_TOKENS.awsAccessKey}"`, `"password": "${REDACTED}"`]
+  ])('hides all of a secret value that only partly looks like a token: %j', (line, expected) => {
+    expect(redactSecrets(line)).toBe(expected)
+  })
+
+  it.each([
+    `sk-proj-${filler(20)}-${filler(70)}`,
+    `${FAKE_TOKENS.gitlab}-${filler(70)}`,
+    FAKE.github
+  ])('hides a whole token before "@" and keeps the host: %j', (token) => {
+    expect(redactSecrets(`https://${token}@host.com/x`)).toBe(`https://${REDACTED}@host.com/x`)
+  })
+
   it('redacts a quoted value with spaces and a Basic header named in JSON', () => {
     expect(redactSecrets('{"password": "two words", "authorization": "Basic dXNlcjpwdw=="}')).toBe(
       `{"password": "${REDACTED}", "authorization": "Basic ${REDACTED}"}`
@@ -48,8 +73,6 @@ describe('redactSecrets', () => {
   })
 
   it.each([
-    'commit 0123456789abcdef0123456789abcdef01234567',
-    'session 3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b',
     'C:\\Users\\Олена Test\\molylab',
     'the token expired before the start, so the agent asked again',
     'lin_api_key=',
@@ -62,6 +85,18 @@ describe('redactSecrets', () => {
     const jwt = `eyJ${filler(30)}.${filler(70_000)}.${filler(43)}`
     expect(redactSecrets(`token ${jwt} end`)).toBe(`token ${REDACTED} end`)
   })
+
+  it.each(['npm_', 'hf_', 'AIza', 'ATATT', 'glpat-', 'AKIA', 'xoxb-', 'lin_api_', 'ghs_1_eyJ'])(
+    'reads 2 MiB of repeated %s in linear time',
+    (prefix) => {
+      const started = performance.now()
+      for (const joint of ['', '-', '.']) {
+        const unit = `${prefix}${joint}`
+        redactSecrets(unit.repeat(Math.ceil(2 ** 21 / unit.length)))
+      }
+      expect(performance.now() - started).toBeLessThan(5000)
+    }
+  )
 
   it.each([
     ['base64url', Array.from({ length: 2 ** 21 }, (_, i) => 'Ab-_9z'[i % 6]).join('')],
