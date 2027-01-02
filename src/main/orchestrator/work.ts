@@ -194,7 +194,7 @@ import {
 import type { GoalMove } from '../../shared/orchestrator/goal-move'
 import type { HandOverWay } from '../../shared/orchestrator/hand-over'
 import { chainOf } from '../work/chain'
-import { checksUnattended } from '../work/fresh-checks'
+import { checkedApart, checksUnattended } from '../work/fresh-checks'
 import { onlyTests } from '../work/test-files'
 import {
   deleteRefusal,
@@ -2211,11 +2211,12 @@ export class OrchestratorWork {
       const { sessions } = this.d.state()
       const plannerId = orchestratorConversation(this.d.state(), goal.plan.plannerSessionId)
       const planner = sessions.find(({ id }) => id === plannerId)
+      const items = planner?.work?.items ?? []
       const outcome = planner
         ? planCheckOutcome(
-            planner.work?.items ?? [],
+            items,
             goal.plan.priorItem,
-            checksUnattended(planner, this.d.state())
+            checkedApart(this.d.state(), chainOf(planner), items)
           )
         : 'stopped'
       const events = planCheckEvents(

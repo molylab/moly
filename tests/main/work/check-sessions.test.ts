@@ -39,6 +39,7 @@ const sessions = {
 }
 let continuing = false
 let fixingTests = false
+const planChecked = vi.fn<(builderId: string) => Promise<boolean>>()
 let whoReviews: Run | null
 let startable: AgentKind[]
 let seeing: Record<string, AgentKind[]>
@@ -53,6 +54,16 @@ function builder(patch: Partial<Session> = {}): Session {
     work: { ...work, items: [markBuilt(item, emptyChecks())] },
     ...patch
   })
+}
+
+// The builder alone, with its item built under the flow.
+function onlyBuilder(skillFlow = FLOW, testsOnly = false): WorkItem {
+  const { work, item } = startWork(undefined, 'builder', skillFlow, { title: TITLE })
+  const built = markBuilt(item, emptyChecks(), testsOnly)
+  store.update((state) => {
+    state.sessions = [builder({ skillFlow, work: { ...work, items: [built] } })]
+  })
+  return built
 }
 
 beforeEach(async () => {
@@ -119,6 +130,7 @@ beforeEach(async () => {
   })
   continuing = false
   fixingTests = false
+  planChecked.mockReset().mockResolvedValue(true)
   whoReviews = null
   startable = ['claude', 'codex']
   seeing = {}
@@ -128,6 +140,7 @@ beforeEach(async () => {
     startOptions: () => ({ accountId: 'acct', skillFlowId: 'flow', startInBackground: true }),
     continuing: () => continuing,
     fixingTests: () => fixingTests,
+    planChecked,
     whoReviews: () => whoReviews,
     startableAgents: () => startable,
     agentsSeeing: async (_projectId, skills) =>
@@ -177,13 +190,7 @@ describe('starting checker sessions', () => {
 
   it('runs a preset skill named tests-only on code changes with an agent that sees it', async () => {
     const skill = 'tests-only'
-    const skillFlow = { ...FLOW, skills: [skill] }
-    const { work, item } = startWork(undefined, 'builder', skillFlow, { title: TITLE })
-    store.update((state) => {
-      state.sessions = [
-        builder({ skillFlow, work: { ...work, items: [markBuilt(item, emptyChecks())] } })
-      ]
-    })
+    onlyBuilder({ ...FLOW, skills: [skill] })
     seeing = { [skill]: ['codex'] }
     await checkers.start('builder', 'W1')
     const state = store.get()
@@ -200,12 +207,7 @@ describe('starting checker sessions', () => {
   })
 
   it('starts one tests-only checker, told to compare the tests', async () => {
-    const { work, item } = startWork(undefined, 'builder', FLOW, { title: TITLE })
-    store.update((state) => {
-      state.sessions = [
-        builder({ work: { ...work, items: [markBuilt(item, emptyChecks(), true)] } })
-      ]
-    })
+    onlyBuilder(FLOW, true)
     await checkers.start('builder', 'W1')
     expect(sessions.createSession.mock.calls).toEqual([
       [
@@ -340,12 +342,7 @@ describe('starting checker sessions', () => {
 
   it('says no agent can start, not which skill is unseen, when the space starts none', async () => {
     startable = []
-    const { work, item } = startWork(undefined, 'builder', FLOW, { title: TITLE })
-    store.update((state) => {
-      state.sessions = [
-        builder({ work: { ...work, items: [markBuilt(item, emptyChecks(), true)] } })
-      ]
-    })
+    onlyBuilder(FLOW, true)
     await checkers.start('builder', 'W1')
     expect(sessions.createSession).not.toHaveBeenCalled()
     expect(stuckItem()).toEqual({
@@ -439,6 +436,21 @@ describe('recovering checkers after launch', () => {
 })
 
 describe('routing a report', () => {
+  it('marks the checker before the plan is settled, and keeps the remarks of a plan that wants none', async () => {
+    const built = onlyBuilder({ ...FLOW, skills: ['review'] })
+    await checkers.start('builder', 'W1')
+    let marked: boolean | undefined
+    planChecked.mockImplementation(async () => {
+      marked = role('checker-1')?.reported
+      return false
+    })
+    const report = { step: 'review', fresh: true, findings: [remark] }
+    await checkers.reported('checker-1', 'builder', reportCheck(built, emptyChecks(), report, []))
+    expect(planChecked).toHaveBeenCalledExactlyOnceWith('builder')
+    expect(marked).toBe(true)
+    expect(sessions.enqueue).not.toHaveBeenCalled()
+  })
+
   it('sends the builder every remark once the last check is in, as a message that starts a turn', async () => {
     await checkers.start('builder', 'W1')
     const built = store.get().sessions[0].work?.items[0]

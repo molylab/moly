@@ -760,6 +760,22 @@ describe('the plan check', () => {
     expect(plan()).toMatchObject({ state: 'proposed', held: 'check-stopped' })
   })
 
+  it('waits for the other checker when one could not run, then asks the author', async () => {
+    await checkedGoal()
+    await work.submitPlan('p', 'session-in-home', [draft('Add hello')], summary())
+    const item = planner().work?.items.at(-1)
+    if (!item) throw new Error('No item')
+    item.state = 'stuck'
+    byId(state.sessions, 'checker-alpha', 'session').removing = true
+    await work.onTurnEnd(turn({ sessionId: 'checker-alpha' }))
+    expect(plan().state).toBe('checking')
+    expect(removeAfterTurn).not.toHaveBeenCalledWith('checker-beta')
+    Object.assign(item, { state: 'checking', fixes: 'waiting' })
+    item.steps[1].status = 'passed'
+    await work.planChecked('session-in-home')
+    expect(plan()).toMatchObject({ state: 'proposed', held: 'check-stopped' })
+  })
+
   it('asks the author when the check cannot start', async () => {
     await checkedGoal()
     built.mockRejectedValueOnce(new Error('No checks file'))

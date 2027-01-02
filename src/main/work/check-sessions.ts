@@ -61,6 +61,8 @@ export class CheckSessions {
       continuing: (sessionId: string) => boolean
       // Only the tests check a fix of failed tests.
       fixingTests: (builderId: string) => boolean
+      // Moves a checked plan's goal on; false when its remarks are not to reach the planner.
+      planChecked: (builderId: string) => Promise<boolean>
     }
   ) {}
 
@@ -105,6 +107,9 @@ export class CheckSessions {
       const role = draft.sessions.find(({ id }) => id === checkerId)?.checker
       if (role) role.reported = true
     })
+    // The goal moves on before the remarks reach the planner, so the planner's new plan always finds
+    // its goal waiting for one.
+    if (!(await this.d.planChecked(builderId))) return
     const text = fixesPrompt(changed.item, changed.checks)
     if (!text) return
     try {

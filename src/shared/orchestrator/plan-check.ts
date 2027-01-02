@@ -6,16 +6,18 @@ import type { OrchestratorEvent, OrchestratorState, PlannedTask } from './state'
 export type PlanCheckOutcome = 'open' | 'passed' | 'remarks' | 'stopped'
 
 // The plan check of a round is the planner's newest work item unless that is the one it had when the
-// plan came in. A remark about something outside the plan does not fail it.
+// plan came in. A remark about something outside the plan does not fail it. attended: the items a live
+// checker is on; one that could not check never ends the check while another may still report.
 export function planCheckOutcome(
-  items: readonly Pick<WorkItem, 'id' | 'steps' | 'fixes'>[],
+  items: readonly Pick<WorkItem, 'id' | 'state' | 'steps' | 'fixes'>[],
   priorItem: string | null,
-  unattended: boolean
+  attended: ReadonlySet<string>
 ): PlanCheckOutcome {
   const newest = items.at(-1)
   const item = newest?.id === priorItem ? undefined : newest
-  if (!item || item.steps.some(({ status }) => status === 'waiting'))
-    return unattended ? 'stopped' : 'open'
+  if (!item || item.state === 'building') return 'open'
+  if (item.steps.some(({ status }) => status === 'waiting'))
+    return attended.has(item.id) ? 'open' : 'stopped'
   return item.fixes === 'none' ? 'passed' : 'remarks'
 }
 

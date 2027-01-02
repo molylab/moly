@@ -1167,6 +1167,7 @@ async function start(): Promise<void> {
     startOptions: (projectId, agent) => startOptions(store.get(), limits, { projectId, agent }),
     continuing,
     fixingTests: (builderId: string): boolean => orchestratorWork.fixingTests(builderId),
+    planChecked: (builderId): Promise<boolean> => orchestratorWork.planChecked(builderId),
     whoReviews: (builderId): Run | null => orchestratorWork.whoReviews(builderId),
     startableAgents: (projectId) => startableAgents(store.get(), projectId),
     agentsSeeing: (projectId, skills) => agentsSeeingSkills(store.get(), projectId, skills)
@@ -1257,15 +1258,7 @@ async function start(): Promise<void> {
     checks: manager.checks,
     stats: skillStats,
     head: worktreeHead,
-    checkers: {
-      start: (builderId, itemId) => checkSessions.start(builderId, itemId),
-      // A plan's check moves its goal on before the remarks reach the planner, so the planner's new
-      // plan always finds its goal waiting for one, and a plan held or used gets no remarks.
-      reported: async (checkerId, builderId, changed) => {
-        if (await orchestratorWork.planChecked(builderId))
-          await checkSessions.reported(checkerId, builderId, changed)
-      }
-    }
+    checkers: checkSessions
   }).register(molylabMcp)
   const orchestratorTools = new OrchestratorTools({
     store,

@@ -47,29 +47,42 @@ function checkingState(tasks: PlannedTask[], ...more: OrchestratorEvent[]): Orch
 const item = (
   steps: WorkItem['steps'][number]['status'][],
   fixes: WorkItem['fixes'],
-  id = 'item-2'
-): Pick<WorkItem, 'id' | 'steps' | 'fixes'> => ({
+  id = 'item-2',
+  state: WorkItem['state'] = 'checking'
+): Pick<WorkItem, 'id' | 'state' | 'steps' | 'fixes'> => ({
   id,
+  state,
   steps: steps.map((status, index) => ({ skill: `s${index}`, status, findings: 0 })),
   fixes
 })
 
 describe('the outcome of a plan check', () => {
+  const none = new Set<string>()
+  const attended = new Set(['item-2'])
+
   it('is open while a check waits for its report, and stopped once no checker is on it', () => {
-    expect(planCheckOutcome([item(['passed', 'waiting'], 'none')], null, false)).toBe('open')
-    expect(planCheckOutcome([item(['passed', 'waiting'], 'none')], null, true)).toBe('stopped')
-    expect(planCheckOutcome([], null, true)).toBe('stopped')
+    for (const state of ['checking', 'stuck'] as const) {
+      const waiting = item(['waiting', 'waiting'], 'none', 'item-2', state)
+      expect(planCheckOutcome([waiting], null, attended)).toBe('open')
+      expect(planCheckOutcome([waiting], null, none)).toBe('stopped')
+    }
+  })
+
+  it('is open until the item to check is built', () => {
+    const building = item(['waiting'], 'none', 'item-2', 'building')
+    expect(planCheckOutcome([building], null, none)).toBe('open')
+    expect(planCheckOutcome([], null, none)).toBe('open')
   })
 
   it('passes with every check in and no remark about the plan, and fails with any', () => {
-    expect(planCheckOutcome([item(['passed', 'passed'], 'none')], null, false)).toBe('passed')
-    expect(planCheckOutcome([item(['passed', 'passed'], 'waiting')], null, false)).toBe('remarks')
+    expect(planCheckOutcome([item(['passed', 'passed'], 'none')], null, none)).toBe('passed')
+    expect(planCheckOutcome([item(['passed', 'passed'], 'waiting')], null, none)).toBe('remarks')
   })
 
   it('reads only a check newer than the one the planner had when the plan came in', () => {
     const earlier = item(['passed'], 'passed', 'item-1')
-    expect(planCheckOutcome([earlier], 'item-1', false)).toBe('open')
-    expect(planCheckOutcome([earlier, item(['passed'], 'none')], 'item-1', false)).toBe('passed')
+    expect(planCheckOutcome([earlier], 'item-1', none)).toBe('open')
+    expect(planCheckOutcome([earlier, item(['passed'], 'none')], 'item-1', none)).toBe('passed')
   })
 })
 

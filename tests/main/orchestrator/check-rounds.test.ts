@@ -1178,6 +1178,7 @@ describe('the skill flow for checking tasks', () => {
         startOptions: () => ({}),
         continuing: () => false,
         fixingTests: () => false,
+        planChecked: async () => true,
         whoReviews: () => null,
         startableAgents: () => ['claude'],
         agentsSeeing: async (_projectId, skills) =>
