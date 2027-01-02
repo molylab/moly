@@ -21,6 +21,12 @@ function inComposer(element: Element | null): boolean {
   return element?.closest('.composer') != null
 }
 
+function canChooseOnEnter(target: EventTarget | null, insideCard: boolean): boolean {
+  if (target === document.body) return true
+  if (target instanceof HTMLTextAreaElement && inComposer(target)) return true
+  return insideCard && target instanceof Element && target.closest('button, a') === null
+}
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function coversTooMuch(cardHeight: number, chatHeight: number): boolean {
   return chatHeight > 0 && cardHeight > chatHeight * AUTO_COLLAPSE_SHARE
@@ -94,9 +100,9 @@ export function QuickReplies({
       if (event.repeat || event.defaultPrevented || event.shiftKey) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (dialogOpen()) return
+      const target = event.target
+      const insideCard = target instanceof Node && (cardRef.current?.contains(target) ?? false)
       if (event.key === 'Escape') {
-        const target = event.target
-        const insideCard = target instanceof Node && cardRef.current?.contains(target)
         if (
           target !== document.body &&
           !insideCard &&
@@ -108,16 +114,16 @@ export function QuickReplies({
         event.preventDefault()
         return
       }
-      if (holdsText(event.target)) return
+      if (holdsText(target)) return
       const number = Number(event.key)
       const base = current.active ?? 0
       if (number >= 1 && number <= Math.min(MAX_KEYED, options.length)) {
-        if (isTextEntry(event.target)) return
+        if (isTextEntry(target)) return
         choose(number - 1)
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         const step = event.key === 'ArrowDown' ? 1 : -1
         setState({ ...current, active: (base + step + options.length) % options.length })
-      } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) choose(base)
+      } else if (event.key === 'Enter' && canChooseOnEnter(target, insideCard)) choose(base)
       else return
       event.preventDefault()
     }
