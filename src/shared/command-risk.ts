@@ -40,6 +40,10 @@ const GIT_PROGRAM_SETTINGS = setOf(
   'askpass clean cmd command defaultkeycommand difffilter driver editor external fsmonitor gitproxy helper hookspath pager path process program smudge sshcommand textconv uploadpack'
 )
 const INERT_SETTING_VALUE = /^(?:true|yes|on|1|false|no|off|0|cat|:|\/dev\/null)?$/i
+// A folder or file called `cat` or `1` is as real as any other.
+const INERT_PATH_VALUE = /^(?:\/dev\/null)?$/
+// `grep` only: in `diff` and `log` -O names an order file. The letters left out take the rest of the word.
+const GREP_OPENS_IN_PROGRAM = /^(?:-[^-efABCm]*O|--op[a-z-]*=)./
 const PACKAGE_MANAGERS = setOf('npm pnpm yarn bun')
 const PACKAGE_NETWORK = setOf(
   'install i ci add update up upgrade remove rm uninstall audit outdated view info'
@@ -370,32 +374,42 @@ function gitDiscards(sub: string, options: string[]): boolean {
   }
 }
 
+function gitSettingNamesProgram(name: string): boolean {
+  const parts = name.toLowerCase().split('.')
+  return parts[0] === 'pager' || GIT_PROGRAM_SETTINGS.has(parts[parts.length - 1])
+}
+
 function gitSettingRunsProgram(setting: string): boolean {
-  const [name] = setting.toLowerCase().split('=', 1)
-  const parts = name.split('.')
-  return (
-    (parts[0] === 'pager' || GIT_PROGRAM_SETTINGS.has(parts[parts.length - 1])) &&
-    !INERT_SETTING_VALUE.test(setting.slice(name.length + 1))
-  )
+  const at = setting.indexOf('=')
+  const name = at === -1 ? setting : setting.slice(0, at)
+  const inert = /path$/i.test(name) ? INERT_PATH_VALUE : INERT_SETTING_VALUE
+  return gitSettingNamesProgram(name) && !inert.test(at === -1 ? '' : setting.slice(at + 1))
 }
 
 function gitRisk(args: string[]): Risk {
   const rest = [...args]
   let runsProgram = false
   while (rest[0]?.startsWith('-')) {
-    const [flag, value = ''] = rest.splice(0, rest[0] === '-C' || rest[0] === '-c' ? 2 : 1)
-    if (flag === '-c' && gitSettingRunsProgram(value)) runsProgram = true
+    const takesNext = ['-C', '-c', '--config-env'].includes(rest[0])
+    const [flag, value = ''] = rest.splice(0, takesNext ? 2 : 1)
+    if (flag === '-c') runsProgram ||= gitSettingRunsProgram(value)
+    // `name=VARIABLE`: the value cannot be read, and a name may hold `=`.
+    const fromEnv = flag === '--config-env' ? value : /^--config-env=(.*)/s.exec(flag)?.[1]
+    if (fromEnv !== undefined)
+      runsProgram ||= gitSettingNamesProgram(fromEnv.slice(0, fromEnv.lastIndexOf('=')))
   }
   const [sub, ...options] = rest
   if (sub === undefined) return UNKNOWN
   if (sub === 'push') return outside('publishes')
   if (gitDiscards(sub, options)) return outside('deletes')
   if (GIT_NETWORK.has(sub)) return outside('network')
+  const end = options.indexOf('--')
+  const flags = end === -1 ? options : options.slice(0, end)
+  if (sub === 'grep' && flags.some((flag) => GREP_OPENS_IN_PROGRAM.test(flag))) runsProgram = true
   if (runsProgram) return UNKNOWN
   const words = gitWords(sub, options)
   const history = words.some((word) => /^--output(?:=|$)/.test(word)) ? LOCAL : safe('history')
   if (GIT_HISTORY.has(sub)) return history
-  const end = options.indexOf('--')
   // A name after `--` is still a name to create.
   const listing =
     words.every((word) => /^-(?![dDmMu]$)/.test(word)) && (end === -1 || end === options.length - 1)

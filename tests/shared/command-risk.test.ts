@@ -44,7 +44,13 @@ describe('commands that change nothing', () => {
     'git -c core.quotePath=false status',
     'git -c core.pager=cat log',
     'git -c core.fsmonitor=0 status',
-    'git -c pager.log=off log'
+    'git -c pager.log=off log',
+    'git -c core.hooksPath= log',
+    'git --config-env=user.name=NAME log',
+    'git grep -eO src',
+    'git grep -- -O./x.sh',
+    'git diff -Oorder.txt',
+    'git log -Oorder.txt'
   ])('%s looks at the history', (command) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'safe', kind: 'history' })
   })
@@ -150,6 +156,8 @@ describe('commands that reach outside this worktree', () => {
     ['git push --force origin feat/checkout', ['publishes']],
     ['git -c core.sshCommand=./x.sh fetch', ['network']],
     ['git -c diff.external=./x.sh clean -fdx', ['deletes']],
+    ['git --config-env user.name=NAME push', ['publishes']],
+    ['git --config-env diff.external=PROGRAM clean -fdx', ['deletes']],
     ['git diff --output=/tmp/a.diff', ['elsewhere']],
     ['git diff --output ../a.diff', ['elsewhere']],
     ['npm publish', ['publishes']],
@@ -285,6 +293,16 @@ describe('commands Moly cannot read', () => {
     `git -c include.path=${WORKTREE}/x.gitconfig diff`,
     'git -c filter.lfs.clean=./x.sh add -A',
     'git -c core.hooksPath=./hooks commit -m "Board cards"',
+    'git -c core.hooksPath=cat commit -m "Board cards"',
+    'git -c include.path=1 diff',
+    'git -c filter.İ.clean=xcat add -A',
+    'git --config-env=diff.external=PROGRAM diff',
+    'git --config-env diff.external=PROGRAM diff',
+    'git --config-env=diff.a=b.command=PROGRAM diff',
+    'git grep -O./x.sh foo',
+    'git grep -nO./x.sh foo',
+    'git grep --open-files-in-pager=./x.sh foo',
+    'git grep --open=./x.sh foo',
     'npm run build-and-publish',
     'npm run prefix-deploy',
     'npm run test-and-deploy'
