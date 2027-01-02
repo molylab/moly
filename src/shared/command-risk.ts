@@ -48,12 +48,40 @@ const PACKAGE_NETWORK = setOf(
 )
 const GH_PUBLISH_ACTIONS = setOf('create merge edit close comment delete review upload reopen')
 
+const ASSIGNMENT = /^\(*([A-Za-z_]\w*)((?:\[.*\])?\+?)=(.*)$/s
+// `env` takes any name.
+const ENV_ASSIGNMENT = /^([^-=][^=]*)=(.*)$/s
+// A subscript with spaces reaches over several words.
+const SUBSCRIPT_OPENS = /^\(*[A-Za-z_]\w*\[/
+const SUBSCRIPT_CLOSES = /\]\+?=/
+// They start no other program, so no variable changes what they do.
+const BUILTINS = setOf('cd echo export false printf pwd test true')
+// With the test runners and package managers, these start the project's own code, which reads
+// variables as ordinary input.
+const CODE_STARTERS = setOf('npx bunx make node playwright go cargo tsc eslint prettier')
+const NODE_LOADS_FILE =
+  /(?:^|[\s"'])(?:-r|--require|--import|--(?:experimental[-_])?loader)(?=[\s="']|$)/
+// A value taken from elsewhere cannot be read; what NODE_OPTIONS already holds is judged where it is set.
+const TAKES_OTHER_VALUE = /\$(?!NODE_OPTIONS\b|\{NODE_OPTIONS\})/
+// None of these can name a program, a settings file or a file to write.
+const HARMLESS_VARIABLE =
+  /^(?:LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|COLUMNS|LINES|NO_COLOR|FORCE_COLOR|CLICOLOR|CLICOLOR_FORCE|LSCOLORS|LS_COLORS|GREP_COLORS?|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE))$/
+// Names, of variables and of git settings, whose value is a path.
+const PATH_NAME =
+  /(?:HOME|PATH|DIR|DIRECTORY|FILE|TREE)$|^(?:BASH_ENV|GIT_CONFIG_(?:GLOBAL|SYSTEM)|LESSKEY(?:IN)?(?:_SYSTEM)?)$/i
+
 const HIDING_OPENERS = setOf('$( <( >( <<')
 
 // `words` end with the files the command reads from through `<`.
 interface SimpleCommand {
   words: string[]
   writes: string[]
+}
+
+interface Variable {
+  name: string
+  // null where the line does not show it: `+=`, an array element, `export NAME`.
+  value: string | null
 }
 
 const safe = (kind: SafeKind): Risk => ({ level: 'safe', kind })
@@ -377,10 +405,14 @@ function gitSettingNamesProgram(name: string): boolean {
   return parts[0] === 'pager' || GIT_PROGRAM_SETTINGS.has(parts[parts.length - 1])
 }
 
+// Whether a value can name neither a program nor a file.
+function isInert(name: string, value: string): boolean {
+  return (PATH_NAME.test(name) ? INERT_PATH_VALUE : INERT_SETTING_VALUE).test(value)
+}
+
 function gitSettingRunsProgram(setting: string): boolean {
   const [name] = setting.split('=', 1)
-  const inert = /path$/i.test(name) ? INERT_PATH_VALUE : INERT_SETTING_VALUE
-  return gitSettingNamesProgram(name) && !inert.test(setting.slice(name.length + 1))
+  return gitSettingNamesProgram(name) && !isInert(name, setting.slice(name.length + 1))
 }
 
 // `grep` only: in `diff` and `log` -O names an order file.
@@ -528,16 +560,74 @@ function programRisk(program: string, args: string[]): Risk {
   return toolRisk(program, args)
 }
 
-function simpleRisk({ words, writes }: SimpleCommand, worktree: string): Risk {
-  const rest = [...words]
-  while (rest[0] === 'env' || rest[0] === 'time' || /^[A-Za-z_]\w*=/.test(rest[0] ?? ''))
-    rest.shift()
-  const [path, ...args] = rest
+function readAssignment(word: string, afterEnv = false): Variable | null {
+  const [, name, unreadable, value] = ASSIGNMENT.exec(word) ?? []
+  if (name) return { name, value: unreadable ? null : value }
+  const [, envName, envValue] = (afterEnv && ENV_ASSIGNMENT.exec(word)) || []
+  return envName ? { name: envName, value: envValue } : null
+}
+
+// Takes `env`, `time` and the variables off the front of a command.
+function splitPrefix(words: string[]): {
+  variables: Variable[]
+  viaEnv: boolean
+  command: string[]
+} {
+  const variables: Variable[] = []
+  let viaEnv = false
+  let at = 0
+  for (; at < words.length; at++) {
+    let word = words[at]
+    if (word === 'env') viaEnv = true
+    else if (word !== 'time') {
+      // `env` takes separate words, so no subscript spans them there.
+      if (!viaEnv && SUBSCRIPT_OPENS.test(word) && !SUBSCRIPT_CLOSES.test(word)) {
+        const end = words.findIndex((later, i) => i > at && SUBSCRIPT_CLOSES.test(later))
+        if (end > at) {
+          word = words.slice(at, end + 1).join(' ')
+          at = end
+        }
+      }
+      const variable = readAssignment(word, viaEnv)
+      if (!variable) break
+      variables.push(variable)
+    }
+  }
+  return { variables, viaEnv, command: words.slice(at) }
+}
+
+// Whether the variable can make the line run another program, read other settings or write a file.
+// Behind `env` a built-in's name is a program like any other, and `env` itself is looked up.
+function changesWhatRuns(program: string, viaEnv: boolean, { name, value }: Variable): boolean {
+  if (!viaEnv && (!program || BUILTINS.has(program))) return false
+  // zsh ties `path` to `PATH`.
+  if (name === 'PATH' || name === 'path') return true
+  if (PACKAGE_MANAGERS.has(program) || TEST_RUNNERS.has(program) || CODE_STARTERS.has(program))
+    return (
+      name === 'NODE_OPTIONS' &&
+      (value === null || NODE_LOADS_FILE.test(value) || TAKES_OTHER_VALUE.test(value))
+    )
+  return !HARMLESS_VARIABLE.test(name) && (value === null || !isInert(name, value))
+}
+
+// `carried` holds the variables earlier commands of the line left set, and takes this one's.
+function simpleRisk({ words, writes }: SimpleCommand, worktree: string, carried: Variable[]): Risk {
+  const { variables, viaEnv, command } = splitPrefix(words)
+  const [path, ...args] = command
   const program = path?.split('/').pop() ?? ''
+  const inEffect = [...carried, ...variables]
+  if (!program || program === 'export') {
+    // Only `export` has words here, and each one names a variable.
+    const exported = args
+      .filter((arg) => !arg.startsWith('-'))
+      .map((arg) => readAssignment(arg) ?? { name: arg, value: null })
+    carried.push(...variables, ...exported)
+  }
   const own = program ? programRisk(program, args) : safe('reads')
   const away = reachesOutside(program, args, writes, worktree)
   if (own.level === 'outside') return away ? outside(...own.reasons, 'elsewhere') : own
   if (away) return outside('elsewhere')
+  if (inEffect.some((variable) => changesWhatRuns(program, viaEnv, variable))) return UNKNOWN
   return writes.some((target) => !NULL_DEVICES.has(target)) && own.level === 'safe' ? LOCAL : own
 }
 
@@ -553,7 +643,8 @@ function combine(risks: Risk[]): Risk {
 export function commandRisk(command: string, worktree: string): Risk {
   const commands = parseCommandLine(command)
   if (commands === null) return UNKNOWN
-  return combine(commands.map((simple) => simpleRisk(simple, worktree)))
+  const carried: Variable[] = []
+  return combine(commands.map((simple) => simpleRisk(simple, worktree, carried)))
 }
 
 // A request that is not a shell command, judged by its kind and the files it names.

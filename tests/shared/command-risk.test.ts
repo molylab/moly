@@ -198,7 +198,11 @@ describe('commands that reach outside this worktree', () => {
     ['cd .. && ls', ['elsewhere']],
     ['ls ../../other', ['elsewhere']],
     ['sudo ls', ['elsewhere']],
-    ['rm notes.txt && git push', ['deletes', 'publishes']]
+    ['rm notes.txt && git push', ['deletes', 'publishes']],
+    ['X+=/ls rm -rf src', ['deletes']],
+    ['(X[a[0]]=/ls rm -rf src)', ['deletes']],
+    ['X[b/ls + 1]=2 git clean -fdx', ['deletes']],
+    ['env X[a=1 rm -rf src ]=2', ['deletes']]
   ])('%s', (command, reasons) => {
     expect(commandRisk(command, WORKTREE)).toEqual({ level: 'outside', reasons })
   })
@@ -310,7 +314,20 @@ describe('commands Moly cannot read', () => {
     'git grep --open=./x.sh foo',
     'npm run build-and-publish',
     'npm run prefix-deploy',
-    'npm run test-and-deploy'
+    'npm run test-and-deploy',
+    'PAGER=./x.sh git log',
+    'env PAGER=./x.sh git log',
+    'export PAGER=./x.sh && git log',
+    'PAGER=./x.sh; git log',
+    'PAGER=./x.sh export PAGER; git log',
+    'GIT_CONFIG_GLOBAL=1 git diff',
+    'PATH=cat ls',
+    'PATH=$PWD/bin:$PATH npm test',
+    'NODE_OPTIONS="--require ./x.cjs" npm test',
+    'NODE_OPTIONS=--experimental_loader=./x.mjs npx vitest',
+    'NODE_OPTIONS=$O npm test',
+    'NODE_OPTIONS="${NODE_OPTIONS:---require ./x.cjs}" npm test',
+    'env PATH=$PWD/bin:$PATH echo hi'
   ])('%j is unknown', (command) => {
     expect(level(command)).toBe('unknown')
   })
