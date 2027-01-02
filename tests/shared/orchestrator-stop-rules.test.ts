@@ -69,6 +69,7 @@ describe('commandStops', () => {
     ['rm -rf data/uploads', ['deleting-data']],
     ['find logs -name "*.old" -delete', ['deleting-data']],
     ['git clean -fdx', ['deleting-data']],
+    ['git switch -C feat main', ['deleting-data']],
     ['psql -c "DROP TABLE notes"', ['deleting-data']],
     ['psql -c "TRUNCATE notes"', ['deleting-data']],
     ['psql -c "TRUNCATE TABLE notes"', ['deleting-data']],
@@ -89,12 +90,15 @@ describe('commandStops', () => {
     expect(commandStops(command)).toEqual(reasons)
   })
 
-  it.each(['npm test', 'git status', 'ls src', 'npx vitest run tests/notes.test.ts'])(
-    '%s asks before nothing',
-    (command) => {
-      expect(commandStops(command)).toEqual([])
-    }
-  )
+  it.each([
+    'npm test',
+    'git status',
+    'git checkout -b fix origin/main',
+    'ls src',
+    'npx vitest run tests/notes.test.ts'
+  ])('%s asks before nothing', (command) => {
+    expect(commandStops(command)).toEqual([])
+  })
 })
 
 describe('planStops', () => {
