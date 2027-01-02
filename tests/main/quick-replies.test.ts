@@ -309,6 +309,18 @@ it('returns every multi-select choice as a protocol value', async () => {
   expect(await response).toEqual({ action: 'accept', content: { picks: ['no', 'yes'] } })
 })
 
+it('reads the Arabic question mark as a question', () => {
+  const asked = 'هل تريد النشر؟'
+  const message = `نجح البناء.\n${asked}`
+  expect(needsReplyCheck(message)).toBe(true)
+  expect(askingLine(message)).toBe(asked)
+  const [question] = formQuestions(
+    { properties: { q: { type: 'string', title: asked, enum: ['A'] } } },
+    'Generic'
+  )
+  expect(question.question).toBe(asked)
+})
+
 it('uses question titles and removes the built-in None of the above option', () => {
   const questions = formQuestions(
     {

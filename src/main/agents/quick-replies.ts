@@ -5,6 +5,7 @@ import { isRecord } from '../../shared/record'
 import { textOf } from '../../shared/content'
 import { tEnglish } from '../../renderer/src/strings/t'
 import { splitLines } from '../../shared/lines'
+import { endsWithQuestionMark, QUESTION_MARK } from '../../shared/question-mark'
 
 interface Question {
   key: string
@@ -80,7 +81,10 @@ export function formQuestions(schema: unknown, message: string): Question[] {
     const [question, label] =
       typeof codex.isSecret === 'boolean'
         ? [title || message, description]
-        : [description ?? (title && /[?？]$/.test(title) ? title : message || title || ''), title]
+        : [
+            description ?? (title && endsWithQuestionMark(title) ? title : message || title || ''),
+            title
+          ]
     return [
       {
         key,
@@ -100,17 +104,16 @@ export function askingLine(message: string): string {
   const lines = splitLines(message)
     .map((line) => line.trim())
     .filter(Boolean)
-  const asked = lines.findLast((line) => /[?？]$/.test(line))
+  const asked = lines.findLast(endsWithQuestionMark)
   return (asked ?? lines[0] ?? '').slice(0, 240)
 }
 
 export function needsReplyCheck(message: string): boolean {
-  return /[?？]|\bwaiting on you\b/i.test(
-    message
-      .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, '')
-      .replace(/(`+)[\s\S]*?\1/g, '')
-      .replace(/https?:\/\/[^\s<>]+/g, '')
-  )
+  const prose = message
+    .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, '')
+    .replace(/(`+)[\s\S]*?\1/g, '')
+    .replace(/https?:\/\/[^\s<>]+/g, '')
+  return QUESTION_MARK.test(prose) || /\bwaiting on you\b/i.test(prose)
 }
 
 export function replyPrompt(items: readonly ChatItem[]): string {

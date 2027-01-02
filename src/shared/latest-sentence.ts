@@ -1,4 +1,5 @@
 import { t } from '../renderer/src/strings/t'
+import { endsWithQuestionMark } from './question-mark'
 
 export function stripFences(text: string): string {
   return text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*(?:[\s\S]*?^ {0,3}\1[`~]*[ \t]*$|[\s\S]*)/gmu, ' ')
@@ -31,7 +32,7 @@ export function latestSentence(reply: string): string {
   const sentences = [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(plain)]
     .map(({ segment }) => segment.trim())
     .filter(Boolean)
-  const statements = sentences.filter((sentence) => !/[?？؟]$/u.test(sentence))
+  const statements = sentences.filter((sentence) => !endsWithQuestionMark(sentence))
   return statements.at(-1) ?? sentences.at(-1) ?? ''
 }
 
