@@ -651,8 +651,8 @@ it.each(['already edited', 'edited during removal'])(
     await click(button(container, 'Base'))
     await click(button(container, 'alpha · On here'))
     expect(container.querySelector('dialog[open]')).not.toBeNull()
-    expect(container.querySelector('#edited-skill-body .num')?.textContent).toBe('.molylab-trash')
-    expect(container.querySelector('#edited-skill-body')?.textContent).toBe(
+    expect(container.querySelector('#skill-decision-body .num')?.textContent).toBe('.molylab-trash')
+    expect(container.querySelector('#skill-decision-body')?.textContent).toBe(
       'This edited copy is no longer available in the library. Move it to .molylab-trash to turn it off, or keep the edit.'
     )
     expect(container.querySelector('dialog')?.textContent).not.toContain('Save as library version')

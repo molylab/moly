@@ -38,6 +38,7 @@ const MAC_ONLY: Record<string, string> = {
   'skills.replacedEdited': 'names the .molylab-trash folder, the same on both systems',
   'skillBatch.removeBody': 'its {trash} variable is the .molylab-trash folder name',
   'skills.foreignBody': 'its trash is the .molylab-trash folder, the same on both systems',
+  'skills.changedBody': 'its trash is the .molylab-trash folder, the same on both systems',
   'skills.moveToTrash': 'moves to the .molylab-trash folder, the same on both systems',
   'skills.trashOtherDisk':
     'raised only by the macOS Trash move; Windows holds a deleted pack and raises skills.heldOtherDisk',

@@ -144,8 +144,8 @@ it('records real add, toggle, preset, edit and update writes with trusted attrib
   await api.placeSkill('alpha', 'base:claude', false)
   await api.saveSkillEdits('alpha', 'base:claude')
   await writeFile(join(source, 'extra'), 'secret token')
-  await api.checkSkillUpdates()
-  await api.updateSkill('alpha')
+  const [offered] = (await api.checkSkillUpdates()).updates
+  await api.updateSkill('alpha', offered.newVersion)
   await api.setSkillUpdateMode('auto')
   await writeFile(join(source, 'extra'), 'another secret')
   await api.checkSkillUpdates()
@@ -334,6 +334,16 @@ it('does not log a placement or preset when its metadata follow-up fails', async
   expect((await readSkillActivity(library)).map((entry) => entry.action)).toEqual(['added'])
 })
 
+it('says a skill is changed once a copy is saved over it while an update waits', async () => {
+  const { source, api } = await installedSkill()
+  await api.placeSkill('alpha', 'base:claude', false)
+  await writeFile(join(source, 'extra'), 'new')
+  expect((await api.checkSkillUpdates()).updates).toMatchObject([{ changed: false }])
+  await writeFile(join(paths.claudeBase(), 'skills/alpha/mine'), 'edited')
+  await api.saveSkillEdits('alpha', 'base:claude')
+  expect((await api.readSkillUpdates()).updates).toMatchObject([{ name: 'alpha', changed: true }])
+})
+
 it('refreshes edited copies and updates the snapshot before reporting activity failures', async () => {
   const { library, source, api } = await installedSkill()
   await api.placeSkill('alpha', 'base:claude', false)
@@ -349,9 +359,11 @@ it('refreshes edited copies and updates the snapshot before reporting activity f
   const { classifyPlacement } = await import('../../src/main/skills/placement-state')
   expect(await classifyPlacement(join(paths.claudeBase(), 'skills'), 'alpha')).toBe('current')
   await writeFile(join(source, 'extra'), 'updated')
-  await api.checkSkillUpdates()
+  const [offered] = (await api.checkSkillUpdates()).updates
   record.mockRejectedValueOnce(new Error('Recording failed'))
-  await expect(api.updateSkill('alpha')).rejects.toThrow('Recording failed')
+  await expect(api.updateSkill('alpha', offered.newVersion)).rejects.toThrow(
+    /Recording failed\nYour old folder is in .*\.molylab-trash/
+  )
   expect((await api.readSkillUpdates()).updates).toEqual([])
   expect((await api.readSkillUpdates()).results.alpha.updated).toBe(2)
   expect(await readFile(join(claude, 'extra'), 'utf8')).toBe('updated')

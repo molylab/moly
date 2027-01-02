@@ -1157,6 +1157,13 @@ export const en = {
     moveToTrash: 'Move to trash',
     keepEdit: 'Keep the edit',
     replace: 'Replace with library',
+    changedTitle: 'You changed {name} in your library',
+    changedBody:
+      'This compares the new version with yours. Lines with “-” are only in the new version, lines with “+” are only in yours. Replace puts the new version in place and moves your folder to .molylab-trash.',
+    changedDiffHeading: 'new version → your version',
+    keepChanged: 'Keep my version',
+    replaceChanged: 'Replace with new version',
+    replacedChanged: 'Your old folder is in {path}',
     skipped: 'Skipped entries: {paths}',
     invalidName: 'Invalid skill name.',
     formatRefused: '{name} breaks the SKILL.md format: {reasons}',

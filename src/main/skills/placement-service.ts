@@ -288,7 +288,7 @@ export function placementService(
       ),
     readSkillUpdates: updates.readSkillUpdates,
     checkSkillUpdates: () => serial(updates.checkSkillUpdates),
-    updateSkill: (name) => serial(() => updates.updateSkill(name)),
+    updateSkill: (name, replaceWith) => serial(() => updates.updateSkill(name, replaceWith)),
     setSkillUpdateMode: (mode) => serial(() => updates.setSkillUpdateMode(mode)),
     replaceForeignSkill: (id, key) =>
       serial(() => {
@@ -327,13 +327,16 @@ export function placementService(
       serial(() => readSkillEdits(paths.skillsLibrary(), name, resolve(id))),
     saveSkillEdits: (name, id) =>
       serial(
-        () =>
-          saveSkillEdits(
+        async () => {
+          const result = await saveSkillEdits(
             paths.skillsLibrary(),
             name,
             resolve(id),
             targets().map((target) => target.skillsDir)
-          ),
+          )
+          await updates.librarySaved(name)
+          return result
+        },
         t('skillBackup.edited', { name })
       ),
     inspectSkillSource: (input) =>

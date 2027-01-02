@@ -1110,7 +1110,10 @@ const PAYLOADS: { [M in MolyMethod]: Params<Parameters<MolyApi[M]>> } = {
   restoreSkillBackup: [['id', text]],
   readSkillUpdates: [],
   checkSkillUpdates: [],
-  updateSkill: [['name', text]],
+  updateSkill: [
+    ['name', text],
+    ['replaceWith', optional(text)]
+  ],
   setSkillUpdateMode: [['mode', oneOf(SKILL_UPDATE_MODES)]],
   readSkillDetail: [['name', text]],
   readSkillFiles: [['name', text]],

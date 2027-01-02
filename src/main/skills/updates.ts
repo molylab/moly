@@ -8,6 +8,7 @@ import type {
   SkillUpdate,
   SkillUpdatesSnapshot,
   SkillRefreshResult,
+  SkillUpdateResult,
   MolyApi
 } from '../../shared/types'
 import { t } from '../../renderer/src/strings/t'
@@ -26,6 +27,7 @@ import {
   type LibraryEntry
 } from './library-index'
 import { hashSkillFolder } from './content-hash'
+import { compareSkillFolders } from './edited-copies'
 import { refreshSkill, trash, untrash, validateSkillName } from './placement'
 import { removeTree, withTempDir, writableFolders } from './tree'
 import { unlessCode } from '../errno'
@@ -73,6 +75,7 @@ export function skillUpdates(
   'readSkillUpdates' | 'checkSkillUpdates' | 'updateSkill' | 'refreshSkill' | 'setSkillUpdateMode'
 > & {
   forget(names: readonly string[]): void
+  librarySaved(name: string): Promise<void>
   forgetRemoved(names: readonly string[]): void
   reset(): void
 } {
@@ -191,17 +194,21 @@ export function skillUpdates(
   }
   async function update(
     name: string,
+    replaceWith?: string,
     who: SkillActivityActor = 'user'
-  ): Promise<SkillRefreshResult> {
+  ): Promise<SkillUpdateResult> {
     try {
       validateSkillName(name)
       await recoverUpdates()
       const pending = snapshot.updates.find((item) => item.name === name)
       const index = await readLibraryIndex(library)
       const entry = libraryEntry(index, name)
+      if (replaceWith !== undefined && pending?.newVersion !== replaceWith)
+        throw new Error(t('skills.updateSourceChanged'))
+      let trashed: string | undefined
       if (pending && hasUpdateSource(entry.source)) {
         const home = await libraryFolder(library, name)
-        const replaced = await withSource(entry.source, async (folder, source) => {
+        const outcome = await withSource(entry.source, async (folder, source) => {
           await mkdir(library, { recursive: true })
           const stage = await mkdtemp(join(library, '.update-'))
           const next = join(stage, 'next')
@@ -217,9 +224,9 @@ export function skillUpdates(
             if ((source.kind === 'git' ? source.commit : hash) !== pending.newVersion)
               throw new Error(t('skills.updateSourceChanged'))
             const changed = isChanged(entry, await hashSkillFolder(home), hash)
-            if (changed && who === 'auto-update') {
+            if (changed && replaceWith === undefined) {
               pending.changed = true
-              return false
+              return { differences: await compareSkillFolders(next, home) }
             }
             signal?.throwIfAborted()
             const keep = changed || entry.sourceHash === undefined
@@ -245,19 +252,28 @@ export function skillUpdates(
               }
               throw error
             }
-            return true
+            return { trashed: keep ? previous : undefined }
           } finally {
             if (!preserveStage) await removeTree(stage)
           }
         })
-        if (!replaced) return { updated: 0, edited: [], failed: [] }
+        if (outcome.differences)
+          return { updated: 0, edited: [], failed: [], differences: outcome.differences }
+        trashed = outcome.trashed
         snapshot.updates = snapshot.updates.filter((item) => item.name !== name)
       }
-      const result = await refreshCopies(name, entry)
-      const sourced = pending && hasUpdateSource(entry.source)
-      if (sourced) await onLibraryChange?.(name, who)
-      if (sourced || result.updated) await appendSkillActivity(library, name, 'updated', who)
-      return result
+      try {
+        const result = await refreshCopies(name, entry)
+        const sourced = pending && hasUpdateSource(entry.source)
+        if (sourced) await onLibraryChange?.(name, who)
+        if (sourced || result.updated) await appendSkillActivity(library, name, 'updated', who)
+        return { ...result, trashed }
+      } catch (error) {
+        if (trashed === undefined) throw error
+        throw new Error(`${messageOf(error)}\n${t('skills.replacedChanged', { path: trashed })}`, {
+          cause: error
+        })
+      }
     } finally {
       onChange(snapshot)
     }
@@ -280,6 +296,13 @@ export function skillUpdates(
       onChange(snapshot)
     },
     forget,
+    librarySaved: async (name) => {
+      const pending = snapshot.updates.find((item) => item.name === name)
+      if (!pending) return
+      const entry = libraryEntry(await readLibraryIndex(library), name)
+      pending.changed = entry.hash !== lastGiven(entry)
+      onChange(snapshot)
+    },
     readSkillUpdates: read,
     setSkillUpdateMode: async (mode) => {
       const index = await readLibraryIndex(library)
@@ -384,7 +407,7 @@ export function skillUpdates(
             snapshot.updates.push(item)
             signal?.throwIfAborted()
             if (snapshot.mode === 'auto' && !changed) {
-              await update(name, 'auto-update')
+              await update(name, undefined, 'auto-update')
               if (!snapshot.updates.includes(item)) snapshot.autoUpdated.push(name)
             }
           } catch (error) {

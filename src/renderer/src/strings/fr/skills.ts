@@ -871,6 +871,13 @@ export const skills: Pick<Translation<'fr'>, KeysOf<'skills'>> = {
     moveToTrash: 'Mettre à la corbeille',
     keepEdit: 'Garder la modification',
     replace: 'Remplacer par la bibliothèque',
+    changedTitle: 'Vous avez modifié {name} dans votre bibliothèque',
+    changedBody:
+      'Ceci compare la nouvelle version avec la vôtre. Les lignes avec « - » ne sont que dans la nouvelle version, celles avec « + » que dans la vôtre. Remplacer installe la nouvelle version et déplace votre dossier dans .molylab-trash.',
+    changedDiffHeading: 'nouvelle version → votre version',
+    keepChanged: 'Garder ma version',
+    replaceChanged: 'Remplacer par la nouvelle version',
+    replacedChanged: 'Votre ancien dossier est dans {path}',
     skipped: 'Entrées ignorées : {paths}',
     invalidName: 'Nom de compétence non valide.',
     formatRefused: '{name} ne respecte pas le format SKILL.md : {reasons}',

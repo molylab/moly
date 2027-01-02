@@ -1716,7 +1716,8 @@ export interface MolyApi {
   readConfig(scope: ConfigScope, vendor: ConfigVendor): Promise<ConfigItem[]>
   readSkillUpdates(): Promise<SkillUpdatesSnapshot>
   checkSkillUpdates(): Promise<SkillUpdatesSnapshot>
-  updateSkill(name: string): Promise<SkillRefreshResult>
+  // replaceWith is the version whose differences the person saw before agreeing to lose their changes.
+  updateSkill(name: string, replaceWith?: string): Promise<SkillUpdateResult>
   setSkillUpdateMode(mode: SkillUpdateMode): Promise<SkillUpdatesSnapshot>
   saveSkillPreset(preset: SkillPreset): Promise<void>
   deleteSkillPreset(id: string): Promise<void>
@@ -2119,6 +2120,12 @@ export interface SkillRefreshResult {
   updated: number
   edited: string[]
   failed: { path: string; message: string }[]
+}
+
+export interface SkillUpdateResult extends SkillRefreshResult {
+  // Set when the skill was left alone because the person changed it.
+  differences?: SkillFileEdit[]
+  trashed?: string
 }
 
 export interface SkillRestoreResult extends SkillRefreshResult {

@@ -3,14 +3,18 @@ import { AlertTriangle, Check, Pencil, RefreshCw } from 'lucide-react'
 import {
   SKILL_UPDATE_MODES,
   SKILL_CHECK_INTERVAL_MS,
-  type SkillRefreshResult,
+  type SkillFileEdit,
+  type SkillUpdate,
+  type SkillUpdateResult,
   type SkillUpdatesSnapshot,
   type SkillsSnapshot
 } from '../../../../shared/types'
 import { plural, t } from '../../strings/t'
 import { ErrorBanner } from '../ErrorBanner'
+import { DecisionDialog } from './DecisionDialog'
 import { PlacementDecision } from './PlacementDecision'
 import { usePlacement } from './use-placement'
+import { SkillFileDiffs } from './SkillFileDiffs'
 import { lines } from './line-diff'
 import { useAction } from './hooks'
 import { checkTime } from './check-time'
@@ -33,9 +37,22 @@ export function UpdatesView({
   const placement = usePlacement(refresh)
   const decision = placement.decision
   const { busy, error, run } = useAction()
-  const [lastUpdate, setLastUpdate] = useState<{ name: string; result: SkillRefreshResult } | null>(
-    null
-  )
+  const [lastUpdate, setLastUpdate] = useState<{
+    name: string
+    result: SkillUpdateResult
+  } | null>(null)
+  const [question, setQuestion] = useState<{
+    item: SkillUpdate
+    files: SkillFileEdit[]
+  } | null>(null)
+  // A later check can bring another version, which these differences do not show.
+  const asked =
+    question &&
+    updates.updates.some(
+      (item) => item.name === question.item.name && item.newVersion === question.item.newVersion
+    )
+      ? question
+      : null
   const [diff, setDiff] = useState<string | null>(null)
   function act(work: () => Promise<unknown>): Promise<void> {
     return run(async () => {
@@ -47,8 +64,13 @@ export function UpdatesView({
     setLastUpdate(null)
     return act(() => window.moly.checkSkillUpdates())
   }
-  function update(name: string): Promise<void> {
-    return act(async () => setLastUpdate({ name, result: await window.moly.updateSkill(name) }))
+  function update(item: SkillUpdate, replaceWith?: string): Promise<void> {
+    return act(async () => {
+      const result = await window.moly.updateSkill(item.name, replaceWith)
+      const files = result.differences
+      setQuestion(files ? { item, files } : null)
+      setLastUpdate(files ? null : { name: item.name, result })
+    })
   }
   function retry(name: string): Promise<void> {
     return act(async () => setLastUpdate({ name, result: await window.moly.refreshSkill(name) }))
@@ -137,7 +159,7 @@ export function UpdatesView({
           </div>
         )}
       </div>
-      {error && <ErrorBanner message={error} />}
+      {error && !asked && <ErrorBanner message={error} />}
       {placement.error && !decision && <ErrorBanner message={placement.error} />}
       {placement.notice && (
         <p role="status" className="skills-note">
@@ -153,6 +175,11 @@ export function UpdatesView({
       {status && (
         <p role="status" className="skills-note">
           {status}
+        </p>
+      )}
+      {lastUpdate?.result.trashed && (
+        <p role="status" className="skills-note [overflow-wrap:anywhere]">
+          {t('skills.replacedChanged', { path: lastUpdate.result.trashed })}
         </p>
       )}
       {!updates.lastCheck && !updates.updates.length && (
@@ -231,7 +258,7 @@ export function UpdatesView({
                               action: t(kind === 'git' ? 'skills.update' : 'skills.reimport'),
                               name: item.name
                             })}
-                            onClick={() => void update(item.name)}
+                            onClick={() => void update(item)}
                           >
                             {t(kind === 'git' ? 'skills.update' : 'skills.reimport')}
                           </button>
@@ -384,6 +411,28 @@ export function UpdatesView({
         </section>
       )}
       <PlacementDecision placement={placement} />
+      {asked && (
+        <DecisionDialog
+          title={t('skills.changedTitle', { name: asked.item.name })}
+          body={t('skills.changedBody')}
+          keepLabel={t('skills.keepChanged')}
+          error={error}
+          busy={disabled}
+          onKeep={() => setQuestion(null)}
+          actions={
+            <button
+              type="button"
+              className="btn btn-lg btn-primary"
+              disabled={disabled}
+              onClick={() => void update(asked.item, asked.item.newVersion)}
+            >
+              {t('skills.replaceChanged')}
+            </button>
+          }
+        >
+          <SkillFileDiffs files={asked.files} heading={t('skills.changedDiffHeading')} />
+        </DecisionDialog>
+      )}
     </>
   )
 }

@@ -865,6 +865,13 @@ export const skills: Pick<Translation<'uk'>, KeysOf<'skills'>> = {
     moveToTrash: 'Перемістити в смітник',
     keepEdit: 'Зберегти зміну',
     replace: 'Замінити версією з бібліотеки',
+    changedTitle: 'Ви змінили {name} у бібліотеці',
+    changedBody:
+      'Тут нова версія порівнюється з вашою. Рядки з «-» є лише в новій версії, рядки з «+» — лише у вашій. Заміна поставить нову версію на місце, а вашу папку перемістить до .molylab-trash.',
+    changedDiffHeading: 'нова версія → ваша версія',
+    keepChanged: 'Залишити мою версію',
+    replaceChanged: 'Замінити новою версією',
+    replacedChanged: 'Ваша попередня папка: {path}',
     skipped: 'Пропущені записи: {paths}',
     invalidName: 'Некоректна назва навички.',
     formatRefused: '{name} порушує формат SKILL.md: {reasons}',

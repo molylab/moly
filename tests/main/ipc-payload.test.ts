@@ -663,7 +663,9 @@ it('validates edited-copy IPC names and target ids', () => {
 it('validates skill update methods and rejects unrecognized automatic modes', () => {
   expect(parsePayload('readSkillUpdates', [])).toEqual([])
   expect(parsePayload('checkSkillUpdates', [])).toEqual([])
-  expect(parsePayload('updateSkill', ['alpha'])).toEqual(['alpha'])
+  expect(parsePayload('updateSkill', ['alpha'])).toEqual(['alpha', undefined])
+  expect(parsePayload('updateSkill', ['alpha', 'v2'])).toEqual(['alpha', 'v2'])
+  expect(() => parsePayload('updateSkill', ['alpha', true])).toThrow()
   for (const mode of ['off', 'notify', 'auto'])
     expect(parsePayload('setSkillUpdateMode', [mode])).toEqual([mode])
   expect(() => parsePayload('setSkillUpdateMode', ['always'])).toThrow()

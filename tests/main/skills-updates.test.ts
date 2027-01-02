@@ -718,20 +718,99 @@ it.each(['notify', 'auto'] as const)(
   }
 )
 
-it('moves a changed skill to the trash folder when its update is asked for', async () => {
-  const { root, library, source, service } = await fixture()
+it('asks with the differences and changes nothing until a changed skill is replaced', async () => {
+  const { root, library, source, targets, service } = await fixture()
+  const mine = await changeLibrary(library)
+  const theirs = skillMarkdown('alpha', 'Second', 'New instructions')
+  await writeFile(join(source, 'SKILL.md'), theirs)
+  await service.checkSkillUpdates()
+  const index = await readLibraryIndex(library)
+  const plain = { beforeMode: false, afterMode: false }
+  expect(await service.updateSkill('alpha')).toEqual({
+    updated: 0,
+    edited: [],
+    failed: [],
+    differences: [
+      { path: 'SKILL.md', before: theirs, after: mine, ...plain },
+      { path: 'mine.txt', before: null, after: 'mine', ...plain }
+    ]
+  })
+  expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
+  expect(await readFile(join(library, 'alpha/mine.txt'), 'utf8')).toBe('mine')
+  expect(await readFile(join(targets[0], 'alpha/SKILL.md'), 'utf8')).toContain('Old instructions')
+  expect(await readLibraryIndex(library)).toEqual(index)
+  expect((await service.readSkillUpdates()).updates).toMatchObject([
+    { name: 'alpha', changed: true }
+  ])
+  expect(await trashed(root)).toEqual([])
+  expect((await readdir(library)).filter((name) => name.startsWith('.update-'))).toEqual([])
+})
+
+it('replaces a changed skill and says where in the trash folder the old one is', async () => {
+  const { root, library, source, targets, service } = await fixture()
   const mine = await changeLibrary(library)
   await writeFile(join(source, 'extra'), 'new')
-  await service.checkSkillUpdates()
-  await service.updateSkill('alpha')
+  const [offered] = (await service.checkSkillUpdates()).updates
+  const result = await service.updateSkill('alpha', offered.newVersion)
   const [old, ...others] = await trashed(root)
   expect(others).toEqual([])
+  expect(result).toMatchObject({ updated: 2, trashed: old })
+  expect(result.differences).toBeUndefined()
   expect(await readFile(join(old, 'SKILL.md'), 'utf8')).toBe(mine)
   expect(await readFile(join(old, 'mine.txt'), 'utf8')).toBe('mine')
   expect(await readdir(join(library, 'alpha'))).toEqual(['SKILL.md', 'extra'])
+  expect(await readFile(join(targets[0], 'alpha/extra'), 'utf8')).toBe('new')
   const hash = await hashSkillFolder(source)
   expect((await readLibraryIndex(library)).skills.alpha).toMatchObject({ hash, sourceHash: hash })
+  expect((await service.readSkillUpdates()).updates).toEqual([])
 })
+
+it('asks about a skill changed after the check', async () => {
+  const { root, library, source, service } = await fixture()
+  await writeFile(join(source, 'extra'), 'new')
+  expect((await service.checkSkillUpdates()).updates).toMatchObject([{ changed: false }])
+  const mine = await changeLibrary(library)
+  expect((await service.updateSkill('alpha')).differences?.map((file) => file.path)).toEqual([
+    'SKILL.md',
+    'extra',
+    'mine.txt'
+  ])
+  expect((await service.readSkillUpdates()).updates).toMatchObject([{ changed: true }])
+  expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
+  expect(await trashed(root)).toEqual([])
+})
+
+it.each([
+  ['the source changed', async () => {}, 'newer'],
+  [
+    'a later check found a newer version',
+    async (service: ReturnType<typeof skillUpdates>) => void (await service.checkSkillUpdates()),
+    'newer'
+  ],
+  [
+    'a later check found no new version',
+    async (service: ReturnType<typeof skillUpdates>) => void (await service.checkSkillUpdates()),
+    null
+  ]
+])(
+  'replaces a changed skill only with the version the person was asked about (%s)',
+  async (_, before, extra) => {
+    const { root, library, source, service } = await fixture()
+    const mine = await changeLibrary(library)
+    await writeFile(join(source, 'extra'), 'new')
+    const [offered] = (await service.checkSkillUpdates()).updates
+    await service.updateSkill('alpha')
+    if (extra === null) await rm(join(source, 'extra'))
+    else await writeFile(join(source, 'extra'), extra)
+    await before(service)
+    await expect(service.updateSkill('alpha', offered.newVersion)).rejects.toThrow(
+      'changed since the check'
+    )
+    expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
+    expect(await readFile(join(library, 'alpha/mine.txt'), 'utf8')).toBe('mine')
+    expect(await trashed(root)).toEqual([])
+  }
+)
 
 it('refreshes project copies without taking the version that waits for a changed skill', async () => {
   const { root, library, source, targets, service } = await fixture()
@@ -755,9 +834,9 @@ it('puts a changed skill back from the trash folder when the update fails', asyn
   const { root, library, source, service } = await fixture()
   const mine = await changeLibrary(library)
   await writeFile(join(source, 'extra'), 'new')
-  await service.checkSkillUpdates()
+  const [offered] = (await service.checkSkillUpdates()).updates
   vi.spyOn(libraryIndex, 'writeLibraryIndex').mockRejectedValueOnce(new Error('write blocked'))
-  await expect(service.updateSkill('alpha')).rejects.toThrow('write blocked')
+  await expect(service.updateSkill('alpha', offered.newVersion)).rejects.toThrow('write blocked')
   expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(mine)
   expect(await readFile(join(library, 'alpha/mine.txt'), 'utf8')).toBe('mine')
   expect(await trashed(root)).toEqual([])
@@ -796,16 +875,31 @@ it('offers a copy saved as the library version only once its source has a new ve
   })
   for (const dir of [library, ...targets])
     expect(await readFile(join(dir, 'alpha/SKILL.md'), 'utf8')).toBe(saved)
+  expect((await service.updateSkill('alpha')).differences).toMatchObject([
+    { path: 'SKILL.md', after: saved },
+    { path: 'extra', before: 'new', after: null }
+  ])
+  expect(await readFile(join(library, 'alpha/SKILL.md'), 'utf8')).toBe(saved)
 })
 
-it('updates an unchanged skill at once without filling the trash folder', async () => {
-  const { root, library, source, service } = await fixture()
-  await service.setSkillUpdateMode('auto')
-  await writeFile(join(source, 'extra'), 'new')
-  expect(await service.checkSkillUpdates()).toMatchObject({ autoUpdated: ['alpha'], updates: [] })
-  expect(await readFile(join(library, 'alpha/extra'), 'utf8')).toBe('new')
-  expect(await trashed(root)).toEqual([])
-})
+it.each(['notify', 'auto'] as const)(
+  'updates an unchanged skill at once without filling the trash folder in %s mode',
+  async (mode) => {
+    const { root, library, source, service } = await fixture()
+    await service.setSkillUpdateMode(mode)
+    await writeFile(join(source, 'extra'), 'new')
+    await service.checkSkillUpdates()
+    if (mode === 'notify') {
+      const result = await service.updateSkill('alpha')
+      expect(result.updated).toBe(2)
+      expect(result.differences).toBeUndefined()
+      expect(result.trashed).toBeUndefined()
+    }
+    expect((await service.readSkillUpdates()).updates).toEqual([])
+    expect(await readFile(join(library, 'alpha/extra'), 'utf8')).toBe('new')
+    expect(await trashed(root)).toEqual([])
+  }
+)
 
 it('keeps the replaced folder when the library never recorded what the source gave', async () => {
   const { root, library, source, service } = await fixture()

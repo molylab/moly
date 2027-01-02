@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { UpdatesView } from '../../src/renderer/src/components/skills/UpdatesView'
 import type {
   SkillRefreshResult,
+  SkillUpdateResult,
   SkillUpdatesSnapshot,
   SkillsSnapshot
 } from '../../src/shared/types'
@@ -90,9 +91,9 @@ it('shows versions, a SKILL.md diff, re-import, edited decisions and failed-plac
   expect(container.querySelector('.diff-lines > .added')?.textContent).toBe('+ New instructions')
   await click(button(container, 'Close'))
   await click(button(container, 'Update · git-skill'))
-  expect(update).toHaveBeenCalledWith('git-skill')
+  expect(update).toHaveBeenCalledWith('git-skill', undefined)
   await click(button(container, 'Re-import · local-skill'))
-  expect(update).toHaveBeenCalledWith('local-skill')
+  expect(update).toHaveBeenCalledWith('local-skill', undefined)
   await click(button(container, 'Review · git-skill · Base · Claude'))
   expect(container.querySelector('dialog')?.textContent).toContain('Base')
   await click(button(container, 'Keep the edit'))
@@ -346,4 +347,76 @@ it('shows no markdown changes when only the trailing newline changes', async () 
     'SKILL.md is unchanged. Other files changed at the source.'
   )
   expect(container.querySelector('#skill-update-preview pre')).toBeNull()
+})
+
+const refused: SkillUpdateResult = {
+  updated: 0,
+  edited: [],
+  failed: [],
+  differences: [
+    { path: 'SKILL.md', before: 'Theirs', after: 'Mine', beforeMode: false, afterMode: false },
+    { path: 'mine.txt', before: null, after: 'my notes', beforeMode: false, afterMode: false }
+  ]
+}
+
+it.each(['Update · git-skill', 'Re-import · local-skill'])(
+  'asks before replacing a changed skill and Keep leaves it alone (%s)',
+  async (label) => {
+    const updateSkill = vi.fn(async () => refused)
+    mockMoly({ updateSkill })
+    const { container } = render(createElement(UpdatesView, { data, updates, refresh: vi.fn() }))
+    await click(button(container, label))
+    const dialog = container.querySelector('dialog')
+    for (const text of [
+      `You changed ${label.split(' · ')[1]} in your library`,
+      'This compares the new version with yours.',
+      'new version → your version',
+      'mine.txt',
+      '- Theirs',
+      '+ Mine',
+      '+ my notes'
+    ])
+      expect(dialog?.textContent).toContain(text)
+    expect(dialog?.querySelectorAll('footer button')).toHaveLength(2)
+    await click(button(container, 'Keep my version'))
+    expect(container.querySelector('dialog')).toBeNull()
+    expect(updateSkill).toHaveBeenCalledOnce()
+    expect(container.querySelector('[role="status"]')).toBeNull()
+    expect(button(container, label).disabled).toBe(false)
+  }
+)
+
+it('replaces a changed skill after the decision and says where the old folder is', async () => {
+  const updateSkill = vi
+    .fn<Window['moly']['updateSkill']>()
+    .mockResolvedValueOnce(refused)
+    .mockRejectedValueOnce(new Error('The source changed since the check'))
+    .mockResolvedValueOnce({ updated: 1, edited: [], failed: [], trashed: '/trash/git-skill' })
+  mockMoly({ updateSkill })
+  const { container } = render(createElement(UpdatesView, { data, updates, refresh: vi.fn() }))
+  await click(button(container, 'Update · git-skill'))
+  await click(button(container, 'Replace with new version'))
+  expect(updateSkill).toHaveBeenLastCalledWith('git-skill', 'def5678')
+  expect(container.querySelector('dialog')?.textContent).toContain('changed since the check')
+  await click(button(container, 'Replace with new version'))
+  expect(container.querySelector('dialog')).toBeNull()
+  expect(container.textContent).toContain('git-skill updated: 1 copy refreshed')
+  expect(container.textContent).toContain('Your old folder is in /trash/git-skill')
+})
+
+it('withdraws the question when a later check brings another version', async () => {
+  mockMoly({ updateSkill: async () => refused })
+  const refresh = vi.fn()
+  const { container, rerender } = render(createElement(UpdatesView, { data, updates, refresh }))
+  await click(button(container, 'Update · git-skill'))
+  expect(container.querySelector('dialog')).not.toBeNull()
+  const [git, local] = updates.updates
+  rerender(
+    createElement(UpdatesView, {
+      data,
+      updates: { ...updates, updates: [{ ...git, newVersion: 'fff9999' }, local] },
+      refresh
+    })
+  )
+  expect(container.querySelector('dialog')).toBeNull()
 })

@@ -95,16 +95,12 @@ async function readEntries(folder: string): Promise<Map<string, FileFacts>> {
   return result
 }
 
-export async function readSkillEdits(
-  library: string,
-  name: string,
-  target: string
+export async function compareSkillFolders(
+  beforeFolder: string,
+  afterFolder: string
 ): Promise<SkillFileEdit[]> {
-  const state = await editedCopyState(library, name, target)
-  if (state === 'current') return []
-  if (state !== 'edited') throw new Error(t('skills.editChanged'))
-  const before = await readEntries(join(library, name))
-  const after = await readEntries(await placementPath(target, name))
+  const before = await readEntries(beforeFolder)
+  const after = await readEntries(afterFolder)
   return [...new Set([...before.keys(), ...after.keys()])].sort().flatMap((path) => {
     const a = before.get(path),
       b = after.get(path)
@@ -119,6 +115,17 @@ export async function readSkillEdits(
       }
     ]
   })
+}
+
+export async function readSkillEdits(
+  library: string,
+  name: string,
+  target: string
+): Promise<SkillFileEdit[]> {
+  const state = await editedCopyState(library, name, target)
+  if (state === 'current') return []
+  if (state !== 'edited') throw new Error(t('skills.editChanged'))
+  return compareSkillFolders(join(library, name), await placementPath(target, name))
 }
 
 export async function saveSkillEdits(
