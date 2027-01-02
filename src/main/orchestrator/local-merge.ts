@@ -459,10 +459,11 @@ export type TargetUpdate =
 export async function updateFrom(
   worktree: string,
   revision: string,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  mergeOptions: string[] = []
 ): Promise<TargetUpdate> {
   try {
-    await git(worktree, ['merge', '--no-edit', revision], env)
+    await git(worktree, ['merge', '--no-edit', ...mergeOptions, revision], env)
     return { kind: 'updated' }
   } catch (error) {
     // Read before the abort, which takes the unmerged entries away; none while no merge is open.
@@ -871,6 +872,75 @@ export async function commitsBetween(
 ): Promise<Set<string>> {
   const out = await git(repoPath, ['rev-list', `${from}..${to}`], env)
   return new Set(splitLines(out).filter((line) => line !== ''))
+}
+
+export async function createUndoCommit(
+  repoPath: string,
+  merge: TaskMerge,
+  targetTip: string,
+  env: NodeJS.ProcessEnv
+): Promise<string> {
+  const message = tEnglish('orchestrator.revertMessage', { branch: merge.branch })
+  const treeBefore = (await git(repoPath, ['rev-parse', `${merge.before}^{tree}`], env)).trim()
+  let tree = treeBefore
+  if (targetTip !== merge.commit) {
+    // Giving the inverse change its original parent makes merge-tree apply it as a three-way merge.
+    const inverse = (
+      await git(repoPath, ['commit-tree', treeBefore, '-p', merge.commit, '-m', message], env)
+    ).trim()
+    try {
+      tree = (
+        await git(
+          repoPath,
+          ['merge-tree', '--write-tree', '--no-messages', targetTip, inverse],
+          env
+        )
+      ).trim()
+    } catch (error) {
+      if (!exitedWith(error, 1)) throw error
+      throw new Error(t('localMerge.undo.revertConflict'), { cause: error })
+    }
+  }
+  // Unlike git commit, commit-tree does not act on commit.gpgSign by itself.
+  const sign = await git(
+    repoPath,
+    ['config', '--type=bool', '--default=false', '--get', 'commit.gpgSign'],
+    env
+  )
+  const args = ['commit-tree', tree, '-p', targetTip, '-m', message]
+  if (sign.trim() === 'true') args.push('-S')
+  return (await git(repoPath, args, env)).trim()
+}
+
+export async function publishUndoCommit(
+  repoPath: string,
+  target: string,
+  before: string,
+  commit: string,
+  env: NodeJS.ProcessEnv
+): Promise<void> {
+  const refusal = folderRefusal(await readMain(repoPath, env), target, 'localMerge.undo.refused')
+  if (refusal) throw new Error(refusal)
+  if ((await branchTip(repoPath, target, env)) !== before)
+    throw new Error(t('localMerge.undo.moved', { target }))
+  try {
+    await git(
+      repoPath,
+      ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', commit],
+      env
+    )
+  } catch (error) {
+    const tip = await branchTip(repoPath, target, env)
+    if (tip !== '' && (await isAncestor(repoPath, commit, tip, env))) return
+    // A failed ref update can leave the checkout at the undo tree even though the branch never moved.
+    if (
+      tip === before &&
+      (await readMain(repoPath, env)).current === target &&
+      !(await git(repoPath, ['diff', '--cached', '--name-only', commit], env)).trim()
+    )
+      await git(repoPath, ['read-tree', '-m', '-u', commit, before], env)
+    throw error
+  }
 }
 
 // Takes a merge out of the branch it went into, and gives the task's branch back its work. False

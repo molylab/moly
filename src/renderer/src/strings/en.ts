@@ -1319,6 +1319,13 @@ export const en = {
         'Could not bring the newer changes of {target} into {branch}: {reason}. Nothing was merged into the local folder.'
     },
     undo: {
+      wrongTaskBranch:
+        'The task’s worktree is on a different branch or is detached. Switch it to {branch}, then try Undo again.',
+      mergeOpen: 'Finish or abort the merge in the task’s worktree, then try Undo again.',
+      staged: 'Commit or stash the staged changes in the task’s worktree, then try Undo again.',
+      sharedWork:
+        'Another task’s branch, {branch}, shares work from this merge. Undo could remove that task’s changes.',
+      revertConflict: 'Undo conflicts with changes in the local folder.',
       none: 'Moly has not merged this work into the local folder, so there is nothing to undo.',
       moved:
         '{target} has changed since the merge, so Moly cannot take the merge out. Nothing was changed.',

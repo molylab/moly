@@ -944,6 +944,13 @@ function validLocalMergeRecord(value: unknown): boolean {
         optional(merge['sessionId'], (id) => typeof id === 'string') &&
         optional(merge['hidden'], (hidden) => typeof hidden === 'boolean')
     ) &&
+    optional(
+      value['undoRevert'],
+      (revert) =>
+        isRecord(revert) &&
+        typeof revert['commit'] === 'string' &&
+        typeof revert['before'] === 'string'
+    ) &&
     optional(value['notNowAt'], (tip) => typeof tip === 'string') &&
     optional(value['triedAt'], (tip) => typeof tip === 'string') &&
     optional(

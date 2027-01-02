@@ -15,6 +15,15 @@ export const orchestrator: Pick<Translation<'fr'>, KeysOf<'orchestrator'>> = {
         'Impossible d’apporter les nouveaux changements de {target} dans {branch} : {reason}. Rien n’a été fusionné dans le dossier local.'
     },
     undo: {
+      wrongTaskBranch:
+        'Le dossier de travail de la tâche est sur une autre branche ou en mode détaché. Passez à {branch}, puis réessayez d’annuler.',
+      mergeOpen:
+        'Terminez ou abandonnez la fusion dans le dossier de travail de la tâche, puis réessayez d’annuler.',
+      staged:
+        'Commitez ou remisez les changements indexés dans le dossier de travail de la tâche, puis réessayez d’annuler.',
+      sharedWork:
+        'La branche {branch} d’une autre tâche partage des changements de cette fusion. L’annulation pourrait supprimer les changements de cette tâche.',
+      revertConflict: 'L’annulation entre en conflit avec des changements dans le dossier local.',
       none: 'Moly n’a pas fusionné ce travail dans le dossier local, il n’y a donc rien à annuler.',
       moved:
         '{target} a changé depuis la fusion, Moly ne peut donc pas la retirer. Rien n’a été modifié.',

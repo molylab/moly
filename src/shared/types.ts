@@ -225,6 +225,8 @@ export interface ClashTrail {
 export interface LocalMergeRecord {
   // The last merge Moly made: the default branch before it, the merge commit and the tip it took in.
   merge?: { before: string; commit: string; tip: string; sessionId?: string; hidden?: boolean }
+  // A revert made by Undo and the target tip it represents for the next Undo.
+  undoRevert?: { commit: string; before: string }
   // The branch tip Not now was chosen at; the question comes back once the branch moves on.
   notNowAt?: string
   // The branch tip the last merge was tried at; Merge on its own does not try the same tip again.
