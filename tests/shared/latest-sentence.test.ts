@@ -13,6 +13,12 @@ it.each([
   ['All tests pass.\n\n---', 'All tests pass.'],
   ['All tests pass.\n\n* * *\n', 'All tests pass.'],
   ['Wrote [the report](docs/report.md).', 'Wrote the report.'],
+  ['Wrote [page.tsx](app/(shop)/page.tsx:12).', 'Wrote page.tsx.'],
+  ['Wrote [app/[id]/page.tsx](app/[id]/page.tsx).', 'Wrote app/[id]/page.tsx.'],
+  ['Call `handlers[name](event)` to dispatch.', 'Call handlers[name](event) to dispatch.'],
+  ['Ran `npm\nrun x` and wrote [a](b.md) for `y`.', 'run x and wrote a for y.'],
+  ['Used ``a`b`` in [x](y.md) and `c`.', 'Used ab in x and c.'],
+  ['```ts\na\n\nb\n```\nWrote [a](b.md) for `y`.', 'Wrote a for y.'],
   ['| File |\n| --- |\n| a.ts |', '']
 ])('reads words, not markdown layout, from %j', (reply, expected) => {
   expect(latestSentence(reply)).toBe(expected)

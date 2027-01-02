@@ -18,10 +18,15 @@ export function plainText(reply: string): string {
 // Table rows and divider lines hold no sentence.
 const LAYOUT_LINE = /^[ \t]*(?:\|.*|(?:[-*_=][ \t]*){3,})$/gmu
 
+// A code span is matched too, so that a link inside one stays as written. A label may hold one level
+// of brackets and an address one level of parentheses.
+const CODE_OR_LINK =
+  /((`+)(?:(?!\n\n)[\s\S])*?\2)|!?\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\((?:[^()\n]|\([^()\n]*\))*\)/gu
+
 // The last plain statement of the reply: markdown marks dropped, a link read as its label, and a
 // closing offer such as "Want me to push?" skipped when an earlier sentence exists.
 export function latestSentence(reply: string): string {
-  const prose = reply.replace(LAYOUT_LINE, '').replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, '$1')
+  const prose = stripFences(reply).replace(LAYOUT_LINE, '').replace(CODE_OR_LINK, '$1$3')
   const plain = plainText(prose)
   const sentences = [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(plain)]
     .map(({ segment }) => segment.trim())
