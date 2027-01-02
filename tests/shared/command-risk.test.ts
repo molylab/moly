@@ -126,6 +126,8 @@ describe('commands that change this worktree', () => {
     'git branch -c main feat',
     'git tag v1.0.0',
     'git tag -am "-f" v1.0.0',
+    'git tag -a v1.0.0 --mess "-foo"',
+    'git tag -a v1.0.0 -m x --trailer "-f: x"',
     'git reset --keep HEAD~1',
     'git tag -a v1.0.0 -m "-d is gone"',
     'git tag -a v1.0.0 --message "- fixed the login"',

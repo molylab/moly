@@ -346,6 +346,11 @@ const GIT_VALUE_FLAGS: Partial<Record<string, string>> = {
   tag: 'mFu'
 }
 
+// Git also takes the start of a long flag: --forc is --force.
+function startsLongFlag(word: string, flag: string): boolean {
+  return /^--./.test(word) && flag.startsWith(word)
+}
+
 // The words up to `--` with grouped flags apart and without the values: -qf is -q -f, -bfix is -b.
 function gitWords(sub: string, options: string[]): string[] {
   const takesValue = GIT_VALUE_FLAGS[sub] ?? ''
@@ -355,7 +360,9 @@ function gitWords(sub: string, options: string[]): string[] {
     if (!/^-\w/.test(option)) {
       words.push(option)
       if (option === '--') break
-      if (option === '--sort' || option === '--message') i++
+      const takesTagText =
+        sub === 'tag' && ['--message', '--trailer'].some((flag) => startsLongFlag(option, flag))
+      if (option === '--sort' || option === '--message' || takesTagText) i++
       continue
     }
     for (let at = 1; at < option.length; at++) {
@@ -375,8 +382,7 @@ function gitDiscards(sub: string, options: string[]): boolean {
   const has = (...flags: string[]): boolean =>
     words.some((word) => {
       const [name] = word.split('=', 1)
-      // Git also takes the start of a long flag: --forc is --force.
-      return flags.some((flag) => flag === name || (/^--./.test(name) && flag.startsWith(name)))
+      return flags.some((flag) => flag === name || startsLongFlag(name, flag))
     })
   switch (sub) {
     case 'clean':
