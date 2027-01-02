@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page, type ElectronApplication } from '@playwright/test'
 import type { PreviewState } from '../src/shared/types'
-import { launch, close } from './launch'
+import { launch, close, TURN } from './launch'
 import { t } from '../src/renderer/src/strings/t'
 import { fixtureGitEnv, runGit } from '../tests/fixtures/git'
 import { openFixture } from './frontend-fixture'
@@ -14,7 +14,7 @@ function cdpResult(reply: string): { data: string; targetInfos: unknown[] } {
 
 async function fixture(title: string): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer((_req, res) => res.end(`<title>${title}</title><h1>${title}</h1>`))
-  await new Promise<void>((resolve) => server.listen(0, resolve))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Missing fixture port')
   return {
@@ -26,10 +26,10 @@ async function fixture(title: string): Promise<{ url: string; close(): Promise<v
 
 async function prompt(page: Page, sessionId: string, text: string): Promise<string> {
   return page.evaluate(
-    async ({ sessionId, text }) => {
+    async ({ sessionId, text, timeoutMs }) => {
       const replies = new Map<string, string>()
       const done = Promise.withResolvers<void>()
-      const timeout = setTimeout(() => done.reject(new Error('Agent reply timed out')), 10000)
+      const timeout = setTimeout(() => done.reject(new Error('Agent reply timed out')), timeoutMs)
       const unsubscribe = window.moly.onEvent((event) => {
         if (!('sessionId' in event) || event.sessionId !== sessionId) return
         if (event.type === 'chat' && event.item.kind === 'agent')
@@ -49,7 +49,7 @@ async function prompt(page: Page, sessionId: string, text: string): Promise<stri
         unsubscribe()
       }
     },
-    { sessionId, text }
+    { sessionId, text, timeoutMs: TURN.timeout }
   )
 }
 
@@ -138,6 +138,8 @@ test('preview: user opens, agent drives through the gateway, spaces stay apart',
     await selectTask(spaceName, 'Preview 1')
     await page.getByRole('button', { name: 'Preview', exact: true }).click()
     const url = page.getByRole('textbox', { name: 'Preview URL' })
+    // The new view's about:blank reaches the box after the panel opens and would mix into a filled URL.
+    await expect(url).toHaveValue('about:blank')
     await url.fill(a.url.replace('http://', ''))
     await url.press('Enter')
     await expect.poll(() => previewOf(page, one.session.id).then((p) => p?.title)).toBe('Fixture A')
@@ -283,6 +285,18 @@ test('preview: user opens, agent drives through the gateway, spaces stay apart',
     )
     await page.evaluate((id) => window.moly.setPreviewDevice(id, 'phone'), sibling.id)
     expect((await previewOf(page, one.session.id))?.device).toBeNull()
+    // The turn-end item that ends prompt() arrives before the session is idle, and only an idle one
+    // can be archived.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            (id) => window.moly.getState().then((s) => s.sessions.find((s) => s.id === id)?.status),
+            sibling.id
+          ),
+        TURN
+      )
+      .toBe('idle')
     await page.evaluate((id) => window.moly.archiveSession(id), sibling.id)
     expect(await previewOf(page, sibling.id)).toBeUndefined()
     await selectTask(spaceName, 'Preview 1')
