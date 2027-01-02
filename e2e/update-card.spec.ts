@@ -41,6 +41,14 @@ const offerUpdate = (app: ElectronApplication): Promise<void> =>
     update: { shortCommit: 'bbbbbbb', tasks: 3, failure: null }
   })
 
+const offerAgentUpdates = (app: ElectronApplication): Promise<void> => {
+  const found = { ...defaultState().cliUpdates.claude, installed: '1.0.0', latest: '1.0.1' }
+  return sendEvent(app, {
+    type: 'cli-updates',
+    status: { updates: { claude: found, codex: found }, running: [], updating: [] }
+  })
+}
+
 for (const scene of UPDATE_SCENES)
   test(`the ${scene} scene stays whole in the smallest window, and every button in reach`, async () => {
     const fixture = await openFixture((dir) => seedUpdateScene(dir, scene))
@@ -51,11 +59,7 @@ for (const scene of UPDATE_SCENES)
       await offerUpdate(app)
       const card = page.getByRole('region', { name: t('updateCard.title'), exact: true })
       await expect(card).toHaveClass(new RegExp(`update-${scene} is-ready`))
-      const found = { ...defaultState().cliUpdates.claude, installed: '1.0.0', latest: '1.0.1' }
-      await sendEvent(app, {
-        type: 'cli-updates',
-        status: { updates: { claude: found, codex: found }, running: [], updating: [] }
-      })
+      await offerAgentUpdates(app)
       await expect(card.getByRole('listitem')).toHaveCount(3)
       await expect
         .poll(async () => (await sides(card)).top)
@@ -73,6 +77,39 @@ for (const scene of UPDATE_SCENES)
       await fixture.close()
     }
   })
+
+test('the art gives way to the text and buttons beside a question in the smallest window', async () => {
+  const fixture = await openFixture((dir) => seedUpdateScene(dir, 'bath'))
+  const { app, page } = fixture.launched
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await resize(app, 960, 600)
+    await offerUpdate(app)
+    await offerAgentUpdates(app)
+    const card = page.getByRole('region', { name: t('updateCard.title'), exact: true })
+    const art = card.locator('.update-over')
+    await expect(card.getByRole('listitem')).toHaveCount(3)
+    await expect(art).toBeVisible()
+
+    await page.evaluate((id) => void window.moly.sendPrompt(id, 'QUESTION'), fixture.sessionId)
+    const answer = page.getByRole('button', { name: /Yes, file it/ })
+    await expect(answer).toBeVisible()
+    await expect
+      .poll(() => card.getByRole('list').evaluate((rows) => rows.clientHeight))
+      .toBeGreaterThanOrEqual(134)
+    await expect(art).toBeHidden()
+    await expect(card.locator('.update-title').first()).toBeInViewport({ ratio: 1 })
+    for (const button of await card.getByRole('button').all()) {
+      await button.scrollIntoViewIfNeeded()
+      await expect(button).toBeInViewport({ ratio: 1 })
+    }
+
+    await answer.click()
+    await expect(art).toBeVisible()
+  } finally {
+    await fixture.close()
+  }
+})
 
 test('the update card takes the corner when it fits and leaves the chat free', async () => {
   const fixture = await openFixture((dir) => seedUpdateScene(dir, 'lift'))

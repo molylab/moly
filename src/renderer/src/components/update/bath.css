@@ -3,19 +3,14 @@
   --art-above: 114px;
   --snore-x: -14px;
   --snore-y: -28px;
+  --close-color: var(--moly-outline);
+  --close-hover: rgb(255 255 255 / 0.4);
 }
 .update-bath .update-strip {
   height: 118px;
 }
 .update-bath .update-over {
   container-type: inline-size;
-}
-/* :has() only outranks the light Close button that stage.css puts over a strip. */
-.update-bath:has(.update-strip) .update-close:hover {
-  background: rgb(255 255 255 / 0.4);
-}
-.update-bath:has(.update-strip) .update-close .lucide {
-  color: var(--moly-outline);
 }
 .bath-tiles {
   position: absolute;

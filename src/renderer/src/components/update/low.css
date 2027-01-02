@@ -1,0 +1,49 @@
+/* A low window: the text and the buttons take the room of the art. The limit is the bath's art, the
+   tallest with its strip (114px above the card and 118px in it), 134px of rows and the borders.
+   Imported after the scenes, which these rules outrank by order. */
+@container update-place (height < 368px) {
+  .update-card {
+    --art-above: 0px;
+    --close-color: var(--muted);
+    --close-hover: var(--fill-2);
+  }
+  /* Out of sight and not out of the document, so an entrance waits here and is not saved as seen. */
+  .update-card :is(.update-behind, .update-strip, .update-over, .update-snore) {
+    visibility: hidden;
+  }
+  .update-card .update-strip {
+    position: absolute;
+  }
+  .update-card :is(.update-behind, .update-strip, .update-over, .update-snore),
+  .update-card :is(.update-behind, .update-strip, .update-over, .update-snore) *,
+  .update-card :is(.update-behind, .update-strip, .update-over) *::after {
+    animation-play-state: paused !important;
+  }
+  /* The panel's rise comes first in every list and plays. The scene's part after it waits with the
+     art: before its delay it does not move the panel, and it goes on from the same moment. */
+  .update-place .update-card:not(.is-played) .update-panel {
+    animation-delay: 0s, 9999s, 9999s;
+    animation-play-state: running, paused, paused;
+  }
+  .update-paper.is-failed .update-panel {
+    mask: none;
+  }
+  .update-paper.is-failed .update-panel::after {
+    content: none;
+  }
+  .update-card .update-moly {
+    position: relative;
+    margin-top: 0;
+  }
+  .update-card .update-close {
+    top: 8px;
+  }
+  .update-moly:has(.update-close) .update-title {
+    padding-right: 24px;
+  }
+  .update-sign {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: -2px;
+  }
+}

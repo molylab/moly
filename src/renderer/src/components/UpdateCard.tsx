@@ -87,10 +87,18 @@ function UpdateBody({
   onHover?: (button: MolyButton | null) => void
   children?: ReactNode
 }): React.JSX.Element {
+  const sign = item.id === 'moly' && UPDATE_GLYPH[item.state]
   return (
     <>
       <div role="status" className="[overflow-wrap:anywhere]">
-        <p className="update-title text-[15px] leading-[21px] font-semibold">{item.title}</p>
+        <p className="update-title text-[15px] leading-[21px] font-semibold">
+          {sign && (
+            <span className="update-sign" aria-hidden="true">
+              <StatusGlyph state={sign} />
+            </span>
+          )}
+          {item.title}
+        </p>
         {item.line && <p className="mt-[3px] text-[13px] leading-[19px] text-fg-2">{item.line}</p>}
       </div>
       {item.state === 'updating' && (

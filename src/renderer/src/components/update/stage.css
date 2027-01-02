@@ -42,6 +42,10 @@
 .update-card:not(:has(.update-strip)) .update-moly {
   position: relative;
 }
+/* The art carries the sign of the state while it is in sight. */
+.update-sign {
+  display: none;
+}
 .update-close {
   position: absolute;
   top: 8px;

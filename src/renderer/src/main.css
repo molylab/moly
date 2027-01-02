@@ -12,6 +12,7 @@
 @import './components/update/level.css';
 @import './components/update/bath.css';
 @import './components/update/lift.css';
+@import './components/update/low.css';
 @config '../../../tailwind.config.js';
 
 @theme {
@@ -791,7 +792,7 @@
      chat's bottom corner when the space beside the composer holds the card and its inset, and above
      the composer or the board's reply bar when it does not. The difference times 999 is below zero
      in the first case and past any foot in the second. */
-  .update-card,
+  .update-place,
   .star-card {
     --card-foot: max(anchor(--chat-foot top, 0px), anchor(--pick-bar top, 0px));
     --card-floor: min(
@@ -810,21 +811,26 @@
     right: calc(var(--card-side) + var(--card-inset));
     width: var(--card-width);
   }
-  .update-card {
-    anchor-name: --update-card;
+  /* All the room the card may take, for low.css to measure. */
+  .update-place {
+    container: update-place / size;
     position: fixed;
     z-index: 30;
     bottom: calc(var(--card-floor) + 16px);
     /* Narrower in a narrow chat, so it covers less of the sidebar. */
     --card-width: clamp(320px, anchor-size(--chat-foot width, 404px) - 32px, 372px);
-    /* Rows that do not fit below the title bar scroll. */
     top: 60px;
-    max-height: stretch;
-    align-self: end;
+    pointer-events: none;
+  }
+  .update-card {
+    anchor-name: --update-card;
+    position: absolute;
+    inset: auto 0 0;
+    /* Rows that do not fit below the title bar scroll. */
+    max-height: 100%;
     display: flex;
     /* The art stands in this space and does not take the clicks meant for the chat under it. */
     padding-top: var(--art-above, 0px);
-    pointer-events: none;
   }
   .update-panel {
     position: relative;
@@ -906,7 +912,7 @@
     }
   }
   /* The library's bar is sticky in a scrolling list, where anchor() reads its place before the scroll. */
-  .window-frame:has(.skills-batch) :is(.update-card, .star-card) {
+  .window-frame:has(.skills-batch) :is(.update-place, .star-card) {
     --card-foot: 84px;
   }
   /* A question in the transcript scrolls, so anchor() cannot keep the cards off it. */

@@ -47,31 +47,33 @@ export function UpdateStage({
     asleep && 'is-asleep'
   ]
   return (
-    <section
-      ref={card}
-      aria-label={t('updateCard.title')}
-      className={classes.filter(Boolean).join(' ')}
-    >
-      {shown?.Behind && (
-        <div className="update-behind" aria-hidden="true">
-          <shown.Behind item={shown.item} mood={mood} />
-        </div>
-      )}
-      <div ref={panel} className="update-panel">
-        {shown?.Strip && (
-          <div className="update-strip" aria-hidden="true">
-            <shown.Strip item={shown.item} mood={mood} />
+    <div className="update-place">
+      <section
+        ref={card}
+        aria-label={t('updateCard.title')}
+        className={classes.filter(Boolean).join(' ')}
+      >
+        {shown?.Behind && (
+          <div className="update-behind" aria-hidden="true">
+            <shown.Behind item={shown.item} mood={mood} />
           </div>
         )}
-        <ul>{children}</ul>
-      </div>
-      {shown && (
-        <div className="update-over" aria-hidden="true">
-          <shown.Over item={shown.item} mood={mood} />
+        <div ref={panel} className="update-panel">
+          {shown?.Strip && (
+            <div className="update-strip" aria-hidden="true">
+              <shown.Strip item={shown.item} mood={mood} />
+            </div>
+          )}
+          <ul>{children}</ul>
         </div>
-      )}
-      {asleep && <Snore />}
-    </section>
+        {shown && (
+          <div className="update-over" aria-hidden="true">
+            <shown.Over item={shown.item} mood={mood} />
+          </div>
+        )}
+        {asleep && <Snore />}
+      </section>
+    </div>
   )
 }
 

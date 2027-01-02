@@ -154,7 +154,8 @@
 }
 .update-paper:is(.is-ready, .is-installed):not(.is-played) .update-panel {
   animation:
-    paper-walk 1.1s linear backwards,
+    update-rise 220ms var(--ease),
+    paper-walk 1.1s linear,
     paper-swing 1s 1.1s ease-out;
 }
 .update-paper [class^='moly-art-foot'] {
@@ -179,7 +180,9 @@
 }
 
 .update-paper.is-updating .update-panel {
-  animation: paper-flutter 0.36s infinite alternate ease-in-out;
+  animation:
+    update-rise 220ms var(--ease),
+    paper-flutter 0.36s infinite alternate ease-in-out;
 }
 .update-paper.is-updating .paper-head {
   animation: paper-nod 0.36s infinite ease-in-out;
@@ -222,7 +225,9 @@
   pointer-events: none;
 }
 .update-paper.is-failed:not(.is-played) .update-panel {
-  animation: paper-swing 1s ease-out;
+  animation:
+    update-rise 220ms var(--ease),
+    paper-swing 1s ease-out;
 }
 .update-paper.is-failed:not(.is-played) .paper-crumbs svg {
   animation-name: paper-crumb;
