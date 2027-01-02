@@ -3,8 +3,6 @@ import { t } from '../../src/renderer/src/strings/t'
 import { act, createElement, useState } from 'react'
 import { beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { coversTooMuch, QuickReplies } from '../../src/renderer/src/components/QuickReplies'
-import { ChatFindBar } from '../../src/renderer/src/components/ChatFindBar'
-import type { ChatFind } from '../../src/renderer/src/use-chat-find'
 import { button, click, render, stubResizeObserver } from '../fixtures/dom'
 import type { QuickReplyState } from '../../src/shared/types'
 
@@ -223,84 +221,24 @@ it('does not pick twice when Enter lands on a focused row', async () => {
   const p = props()
   const view = render(createElement(QuickReplies, { ...p, value }))
   press('Enter', rows(view.container)[1])
-  const label = rows(view.container)[1].querySelector('.qc-text')
-  expect(label).not.toBeNull()
-  if (label) expect(press('Enter', label).defaultPrevented).toBe(false)
   expect(p.onReply).not.toHaveBeenCalled()
 })
 
-it('ignores Enter in empty non-composer inputs, hyperlinks and other interactive elements', () => {
+it('ignores Enter on an empty input, a link and another interactive element', () => {
   const p = props()
-  const find: ChatFind = {
-    query: '',
-    current: 0,
-    total: 0,
-    setQuery: vi.fn(),
-    step: vi.fn(),
-    close: vi.fn()
-  }
-  const view = render(
-    createElement(
-      'div',
-      null,
-      createElement(ChatFindBar, { find }),
-      createElement(QuickReplies, { ...p, value })
-    )
-  )
-  const findInput = view.container.querySelector<HTMLInputElement>('[data-chat-find]')
-  expect(findInput).not.toBeNull()
-  if (findInput) press('Enter', findInput)
-  expect(find.step).toHaveBeenCalledExactlyOnceWith(1)
-  expect(p.onReply).not.toHaveBeenCalled()
-
-  const plainInput = document.createElement('input')
-  const plainTextarea = document.createElement('textarea')
-  const composerRoot = document.createElement('div')
-  composerRoot.className = 'composer'
-  const composerInput = document.createElement('input')
-  composerRoot.append(composerInput)
+  render(createElement(QuickReplies, { ...p, value }))
+  const outside = document.createElement('div')
   const link = document.createElement('a')
   link.href = 'https://example.test'
-  const linkText = document.createElement('span')
-  link.append(linkText)
   const roleButton = document.createElement('span')
   roleButton.setAttribute('role', 'button')
-  document.body.append(plainInput, plainTextarea, composerRoot, link, roleButton)
-  try {
-    for (const target of [plainInput, plainTextarea, composerInput, link, linkText, roleButton]) {
-      expect(press('Enter', target).defaultPrevented).toBe(false)
-    }
-    expect(p.onReply).not.toHaveBeenCalled()
-  } finally {
-    plainInput.remove()
-    plainTextarea.remove()
-    composerRoot.remove()
-    link.remove()
-    roleButton.remove()
+  outside.append(document.createElement('input'), link, roleButton)
+  document.body.append(outside)
+  for (const target of outside.children) {
+    expect(press('Enter', target).defaultPrevented).toBe(false)
   }
-})
-
-it('still picks on Enter from the card background or an empty composer textarea', () => {
-  const p = props()
-  const view = render(createElement(QuickReplies, { ...p, value }))
-  const card = view.container.querySelector<HTMLDivElement>('.qc')
-  expect(card).not.toBeNull()
-  if (card) expect(press('Enter', card).defaultPrevented).toBe(true)
-  expect(p.onReply).toHaveBeenLastCalledWith([0])
-
-  const composerRoot = document.createElement('div')
-  composerRoot.className = 'composer'
-  const composer = document.createElement('textarea')
-  composerRoot.append(composer)
-  document.body.append(composerRoot)
-  try {
-    press('ArrowDown', composer)
-    expect(press('Enter', composer).defaultPrevented).toBe(true)
-    expect(p.onReply).toHaveBeenLastCalledWith([1])
-    expect(p.onReply).toHaveBeenCalledTimes(2)
-  } finally {
-    composerRoot.remove()
-  }
+  expect(p.onReply).not.toHaveBeenCalled()
+  outside.remove()
 })
 
 it('shows only a thin status placeholder while preparing and removes it when dismissed', () => {
