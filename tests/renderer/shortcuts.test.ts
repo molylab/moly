@@ -11,6 +11,7 @@ import {
   validShortcuts
 } from '../../src/shared/shortcuts'
 import { shortcutTooltip } from '../../src/renderer/src/shortcut-tooltip'
+import { keyAction } from '../../src/renderer/src/key-action'
 import { SWITCHER_DELAY_MS } from '../../src/renderer/src/session-switcher'
 import App from '../../src/renderer/src/App'
 import { ShortcutsSettings } from '../../src/renderer/src/components/ShortcutsSettings'
@@ -27,6 +28,63 @@ import {
 import { sessionOf, taskOf } from '../fixtures/session'
 
 const DEFAULT_SHORTCUTS = defaultShortcuts('mac')
+
+it('recognizes shifted French digits without stealing QWERTY symbols', () => {
+  const state = defaultState()
+  for (let i = 1; i < 9; i++) createSpace(state, `Space ${i + 1}`)
+  const bindings = defaultShortcuts('windows')
+  const press = { metaKey: false, ctrlKey: true, altKey: false, shiftKey: true }
+  for (let digit = 1; digit <= 9; digit++) {
+    expect(
+      keyAction(
+        bindings,
+        state.spaces,
+        { ...press, key: String(digit), code: `Digit${digit}` },
+        'windows'
+      )
+    ).toEqual({ action: 'space', spaceId: state.spaces[digit - 1].id })
+  }
+  expect(
+    keyAction(bindings, state.spaces, { ...press, key: '0', code: 'Digit0' }, 'windows')
+  ).toEqual({ action: 'board' })
+  expect(
+    keyAction(bindings, state.spaces, { ...press, key: '!', code: 'Digit1' }, 'windows')
+  ).toBeNull()
+})
+
+it('switches to space six and decreases text with the shifted French key', () => {
+  const state = defaultState()
+  for (let i = 1; i < 6; i++) createSpace(state, `Space ${i + 1}`)
+  const bindings = defaultShortcuts('windows')
+  const press = { metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }
+  expect(
+    keyAction(bindings, state.spaces, { ...press, key: '-', code: 'Digit6' }, 'windows')
+  ).toEqual({ action: 'chatTextDecrease' })
+  expect(
+    keyAction(
+      bindings,
+      state.spaces,
+      { ...press, key: '6', code: 'Digit6', shiftKey: true },
+      'windows'
+    )
+  ).toEqual({ action: 'space', spaceId: state.spaces[5].id })
+  expect(
+    keyAction(
+      { ...bindings, board: 'Control+Shift+6' },
+      state.spaces,
+      { ...press, key: '6', code: 'Digit6', shiftKey: true },
+      'windows'
+    )
+  ).toEqual({ action: 'board' })
+  expect(
+    keyAction(
+      { ...bindings, chatTextDecrease: 'Control+j' },
+      state.spaces,
+      { ...press, key: '6', code: 'Digit6', shiftKey: true },
+      'windows'
+    )
+  ).toEqual({ action: 'space', spaceId: state.spaces[5].id })
+})
 
 vi.mock('../../src/renderer/src/components/Board', () => ({
   Board: () => createElement('div', { 'data-testid': 'board' }),
@@ -47,9 +105,15 @@ beforeEach(() => {
   mockMoly({ openSession: async () => {}, getOptions: async () => [] })
 })
 
-function key(key: string, target: EventTarget = window, shiftKey = false): KeyboardEvent {
+function key(
+  key: string,
+  target: EventTarget = window,
+  shiftKey = false,
+  code?: string
+): KeyboardEvent {
   const event = new KeyboardEvent('keydown', {
     key,
+    code,
     metaKey: true,
     shiftKey,
     bubbles: true,
@@ -158,6 +222,27 @@ it('lists every binding, captures changes without navigation, refuses duplicates
   await click(button(container, 'Space 9 · ⌘J'))
   unmount()
   expect(recording).toHaveBeenLastCalledWith(false)
+})
+
+it('records shifted French digits as digits and unshifted symbols as typed', async () => {
+  const state = setup()
+  const update = vi.fn(async (patch) => {
+    Object.assign(state.settings, patch)
+    return state
+  })
+  mockMoly({ updateSettings: update, setShortcutRecording: async () => {} })
+  const { container, rerender } = render(createElement(ShortcutsSettings, { state }))
+  const target = button(
+    container,
+    `Space 9 · ${shortcutLabel(state.settings.shortcuts.space1, 'mac')}`
+  )
+  await click(target)
+  key('1', target, true, 'Digit1')
+  expect(update).toHaveBeenLastCalledWith({ shortcuts: { ...DEFAULT_SHORTCUTS, space1: 'Meta+1' } })
+  rerender(createElement(ShortcutsSettings, { state }))
+  await click(target)
+  key('&', target, false, 'Digit1')
+  expect(update).toHaveBeenLastCalledWith({ shortcuts: { ...DEFAULT_SHORTCUTS, space1: 'Meta+&' } })
 })
 
 it('uses remapped space, Board, palette, sidebar and back bindings immediately', async () => {

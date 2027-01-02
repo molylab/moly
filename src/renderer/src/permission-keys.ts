@@ -5,7 +5,9 @@ import { isTextEntry } from './dom'
 import { run } from './store'
 import { t } from './strings/t'
 
-type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'repeat'>
+type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'repeat'> & {
+  code?: string
+}
 
 interface AnswerKeys {
   allow: string
@@ -28,7 +30,11 @@ export function optionForKey(
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return undefined
   const key = event.key.toUpperCase()
   if (key === keys.allow && allow) return allow
-  return key === keys.deny ? reject : undefined
+  if (key === keys.deny) return reject
+  if (!/^\p{L}$/u.test(event.key) || /^\p{Script=Latin}$/u.test(event.key)) return undefined
+  const letter = /^Key([A-Z])$/.exec(event.code ?? '')?.[1]
+  if (letter === keys.allow && allow) return allow
+  return letter === keys.deny ? reject : undefined
 }
 
 // A and D answer the row that has focus.

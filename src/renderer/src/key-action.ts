@@ -1,6 +1,7 @@
 import {
   SHORTCUT_ACTIONS,
   isSpaceAction,
+  numberRowShortcut,
   type SpaceShortcut,
   spaceShortcut,
   shortcutFromKey,
@@ -20,8 +21,12 @@ export function keyAction(
   event: Parameters<typeof shortcutFromKey>[0],
   platform: Platform
 ): KeyAction | null {
-  const binding = shortcutFromKey(event, platform)
-  const action = SHORTCUT_ACTIONS.find((key) => bindings[key] === binding)
+  let binding = shortcutFromKey(event, platform)
+  let action = SHORTCUT_ACTIONS.find((key) => bindings[key] === binding)
+  if (!action) {
+    binding = numberRowShortcut(event, platform)
+    action = SHORTCUT_ACTIONS.find((key) => bindings[key] === binding)
+  }
   if (!action) return null
   if (!isSpaceAction(action)) return { action }
   const space = sidebarItems(spaces).find((_, index) => spaceShortcut(bindings, index) === binding)

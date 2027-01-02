@@ -6,8 +6,8 @@ import {
   defaultShortcuts,
   spaceShortcut,
   shortcutConflict,
-  shortcutFromKey,
   shortcutLabel,
+  shortcutToRecord,
   type ShortcutAction,
   type Shortcuts,
   keepsShiftReserved,
@@ -99,7 +99,7 @@ export function ShortcutsSettings({ state }: { state: AppState }): React.JSX.Ele
                     setWarning(t('shortcuts.typesText'))
                     return
                   }
-                  const binding = shortcutFromKey(event, platform)
+                  const binding = shortcutToRecord(event, platform)
                   if (!binding) {
                     setWarning(t('shortcuts.invalid'))
                     return
